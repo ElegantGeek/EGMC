@@ -1,0 +1,24 @@
+[package]
+name = "egmc-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "EGMC transport layer: Streamable HTTP / SSE / stdio, headers, limits and response parsing"
+readme = "README.md"
+keywords = ["mcp", "egmc", "transport", "sse", "http"]
+categories = ["network-programming", "web-programming"]
+
+[lib]
+name = "egmc_host"
+path = "src/lib.rs"
+
+[dependencies]
+serde_json.workspace = true
+tokio.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+hyper-rustls.workspace = true
+bytes.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

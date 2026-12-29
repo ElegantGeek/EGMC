@@ -1,0 +1,169 @@
+//! stdio transport: newline-delimited JSON-RPC over a child process.
+//!
+//! Desktop / Rust only (Android AAR 仅提供 Streamable HTTP)。不内置重试与重连；
+//! 进程退出、超长行、超限响应都返回明确错误。
+
+use std::process::Stdio;
+
+use serde_json::Value;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+
+use crate::HostError;
+
+/// Configuration for spawning the MCP server process.
+#[derive(Debug, Clone)]
+pub struct HostStdioConfig {
+    pub command: String,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+    pub max_response_bytes: usize,
+}
+
+struct Inner {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    stdout: BufReader<ChildStdout>,
+}
+
+pub struct StdioTransport {
+    inner: tokio::sync::Mutex<Inner>,
+    max_response_bytes: usize,
+}
+
+impl StdioTransport {
+    pub fn spawn(config: &HostStdioConfig) -> Result<Self, HostError> {
+        let mut command = Command::new(&config.command);
+        command
+            .args(&config.args)
+            .envs(config.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        let mut child = command.spawn().map_err(|e| {
+            HostError::transport(format!(
+                "启动 stdio 服务进程失败（command={}）: {e}",
+                config.command
+            ))
+        })?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| HostError::transport("无法获取子进程 stdin"))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| HostError::transport("无法获取子进程 stdout"))?;
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| HostError::transport("无法获取子进程 stderr"))?;
+
+        // Drain stderr so the child never blocks writing logs; discard content to avoid
+        // leaking credentials the server might echo.
+        tokio::spawn(async move {
+            let mut reader = BufReader::new(stderr);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+        });
+
+        Ok(Self {
+            inner: tokio::sync::Mutex::new(Inner {
+                child,
+                stdin: Some(stdin),
+                stdout: BufReader::new(stdout),
+            }),
+            max_response_bytes: config.max_response_bytes,
+        })
+    }
+
+    /// Write one JSON-RPC envelope. For notifications (`expected_id = None`) this
+    /// only flushes the line; for requests it waits for the matching response id.
+    pub async fn post(
+        &self,
+        body: &Value,
+        expected_id: Option<i64>,
+    ) -> Result<Vec<Value>, HostError> {
+        let line = serde_json::to_string(body)
+            .map_err(|e| HostError::new("internal", format!("序列化请求失败: {e}")))?;
+        let mut guard = self.inner.lock().await;
+        let Inner {
+            child,
+            stdin,
+            stdout,
+        } = &mut *guard;
+
+        let stdin = stdin
+            .as_mut()
+            .ok_or_else(|| HostError::new("closed", "stdio 进程 stdin 已关闭"))?;
+        stdin
+            .write_all(line.as_bytes())
+            .await
+            .map_err(|e| HostError::transport(format!("写入 stdio 进程失败: {e}")))?;
+        stdin
+            .write_all(b"\n")
+            .await
+            .map_err(|e| HostError::transport(format!("写入 stdio 进程失败: {e}")))?;
+        stdin
+            .flush()
+            .await
+            .map_err(|e| HostError::transport(format!("刷新 stdio 进程失败: {e}")))?;
+
+        let Some(expected_id) = expected_id else {
+            return Ok(Vec::new());
+        };
+
+        let mut buf = Vec::new();
+        let mut messages = Vec::new();
+        let mut total = 0usize;
+        loop {
+            buf.clear();
+            let n = stdout
+                .read_until(b'\n', &mut buf)
+                .await
+                .map_err(|e| HostError::transport(format!("读取 stdio 进程输出失败: {e}")))?;
+            if n == 0 {
+                let status = child.try_wait().ok().flatten();
+                let detail = match status {
+                    Some(s) => format!("退出状态 {s}"),
+                    None => "stdout 已到 EOF".to_string(),
+                };
+                return Err(HostError::transport(format!(
+                    "stdio 服务进程已关闭，未收到请求 id={expected_id} 的响应（{detail}）"
+                )));
+            }
+            total += n;
+            if total > self.max_response_bytes {
+                return Err(HostError::response_too_large(self.max_response_bytes));
+            }
+            let text = String::from_utf8_lossy(&buf);
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let value: Value = serde_json::from_str(trimmed)
+                .map_err(|e| HostError::parse(format!("stdio 输出不是合法 JSON-RPC 行: {e}")))?;
+            let matched = value.get("id").and_then(Value::as_i64) == Some(expected_id)
+                && (value.get("result").is_some() || value.get("error").is_some());
+            messages.push(value);
+            if matched {
+                return Ok(messages);
+            }
+        }
+    }
+
+    pub async fn close(&self) -> Result<(), HostError> {
+        let mut guard = self.inner.lock().await;
+        guard.stdin.take(); // closes stdin -> peer sees EOF
+        let _ = guard.child.start_kill();
+        let _ = guard.child.wait().await;
+        Ok(())
+    }
+}

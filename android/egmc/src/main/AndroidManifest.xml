@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 连接远程 / 本地 MCP Streamable HTTP 服务需要 INTERNET 权限；宿主 App 的界面、存储、保活由宿主自行声明 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+</manifest>
