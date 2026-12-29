@@ -357,7 +357,7 @@ async fn read_sse_messages(
             }
         }
     }
-    for event in parser.finish() {
+    for event in parser.finish()? {
         let Some(payload) = event.data else { continue };
         let trimmed = payload.trim();
         if trimmed.is_empty() {

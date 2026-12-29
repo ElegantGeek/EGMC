@@ -323,8 +323,10 @@ fn validate_token(token: &str) -> Result<(), EgmcError> {
             "bearerToken 不能为空字符串（不认证时请使用 null）",
         ));
     }
-    if token.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err(EgmcError::config("bearerToken 不能包含空白或控制字符"));
+    if token.chars().any(|c| !c.is_ascii_graphic()) {
+        return Err(EgmcError::config(
+            "bearerToken 只能包含可见 ASCII 字符（禁止空白、控制字符与非 ASCII）",
+        ));
     }
     Ok(())
 }

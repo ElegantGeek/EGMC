@@ -28,7 +28,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-CLI_VERSION = "1.0.0"
+CLI_VERSION = "1.0.1"
 
 ROOT_MARKERS = ("Cargo.toml", "android/egmc/build.gradle.kts", "skills/egmc/SKILL.md")
 DOC_FILES = (
@@ -133,6 +133,12 @@ def parse_versions(repo):
     jni_has_version = bool(cargo_ver and "version.workspace = true" in jni_text)
     server_hint = read_text(repo / "egmc-core/Cargo.toml") if (repo / "egmc-core/Cargo.toml").is_file() else ""
     core_dep_ok = bool(cargo_ver and f'version = "{cargo_ver}"' in server_hint)
+    jni_core_dep_ok = bool(
+        cargo_ver
+        and re.search(
+            r'egmc-core\s*=\s*\{[^}]*version\s*=\s*"' + re.escape(cargo_ver) + r'"', jni_text
+        )
+    )
     skill_text = read_text(repo / "skills/egmc/SKILL.md") if (repo / "skills/egmc/SKILL.md").is_file() else ""
     m = re.search(r'(?m)^\s{2}version:\s*"([^"]+)"', skill_text)
     skill_ver = m.group(1) if m else None
@@ -147,6 +153,7 @@ def parse_versions(repo):
         "gradle_matches": bool(cargo_ver and gradle_ver and cargo_ver == gradle_ver),
         "jni_workspace_version": jni_has_version,
         "core_dep_version_ok": core_dep_ok,
+        "jni_core_dep_version_ok": jni_core_dep_ok,
         "skill": skill_ver,
         "skill_description": desc_v,
         "cli": CLI_VERSION,
@@ -211,7 +218,9 @@ def cmd_preflight(args):
     if not v["jni_workspace_version"]:
         issues.append("egmc-jni/Cargo.toml 未使用 version.workspace = true")
     if not v["core_dep_version_ok"]:
-        issues.append("egmc-core/Cargo.toml 的 egmc-host 依赖版本或 egmc-jni 依赖版本与 workspace 不一致")
+        issues.append("egmc-core/Cargo.toml 的 egmc-host 依赖版本与 workspace 不一致")
+    if not v["jni_core_dep_version_ok"]:
+        issues.append("egmc-jni/Cargo.toml 的 egmc-core 依赖版本与 workspace 不一致")
     if not skill:
         issues.append("无法解析 skills/egmc/SKILL.md metadata.version")
     if skill and v["skill_description"] != skill:
@@ -421,6 +430,8 @@ def validate_header_value(name, value):
 def validate_url(raw):
     if not isinstance(raw, str) or not raw.strip():
         raise ValueError("url 不能为空")
+    if any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in raw) or "\\" in raw:
+        raise ValueError("url 不能包含空白、控制字符或反斜杠")
     from urllib.parse import urlsplit
 
     parts = urlsplit(raw)
@@ -442,8 +453,8 @@ def validate_url(raw):
 def validate_token(token):
     if not isinstance(token, str) or not token:
         raise ValueError("bearerToken 不能为空字符串（不认证时请使用 null）")
-    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in token):
-        raise ValueError("bearerToken 不能包含空白或控制字符")
+    if any(not (0x21 <= ord(ch) <= 0x7E) for ch in token):
+        raise ValueError("bearerToken 只能包含可见 ASCII 字符（禁止空白、控制字符与非 ASCII）")
     return token
 
 

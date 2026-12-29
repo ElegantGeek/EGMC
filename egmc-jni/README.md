@@ -1,6 +1,6 @@
 # egmc-jni
 
-> EGMC JNI 桥（0.1.0，Apache-2.0）：把 `egmc-core` 暴露给 Android / host JVM。
+> EGMC JNI 桥（0.1.1，Apache-2.0）：把 `egmc-core` 暴露给 Android / host JVM。
 
 - 17 个导出符号：`Java_com_elegantgeek_egmc_EgmcNative_native{New,Connect,Close,Destroy,IsConnected,ServerInfo,Capabilities,SessionId,ListTools,CallTool,ListResources,ReadResource,ListResourceTemplates,ListPrompts,GetPrompt,CallRaw,Ping}`。
 - 跨边界只传 UTF-8 JSON 字符串 + 不透明 `jlong` 句柄；统一信封 `{"ok":true,"data":...}` / `{"ok":false,"error":{code,message,httpStatus,rpcCode,phase,data}}`；不向 JVM 抛原生异常。

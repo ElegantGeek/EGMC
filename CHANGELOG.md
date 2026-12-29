@@ -2,6 +2,32 @@
 
 > 本文件记录 EGMC SDK / skill / CLI 的版本变更。SDK 与 AAR 同版本；skill 版本独立（`V<major>.<minor>.<patch>`）；CLI 跟随 skill 版本。
 
+## 0.1.1 — 2026-12-30
+
+Review 修复与 EGS 复审（SDK 0.1.1 / skill V1.0.1 / EGMC CLI 1.0.1）。
+
+### SDK 修复
+
+- SSE：多行 `data:` 累计超过 `maxResponseBytes` 时不再静默丢弃事件，明确返回 `response_too_large`（新增 SSE 单测）。
+- 配置：`bearerToken` 校验统一收紧为可见 ASCII（0x21..=0x7E），非法非 ASCII token 在配置校验 / `Builder.build()` 阶段即报 `config`（补齐 Rust / Kotlin 回归用例）。
+- stdio：单行读取改为有界（`read_line_limited`），超长行直接 `response_too_large`，避免无界内存分配（新增单测）。
+- JNI：`nativeClose` 持锁执行 close，消除与并发 connect / 业务调用的竞态。
+- 回归：Rust 24 例（新增 connection refused、stdio 超长行等）+ 1 doctest，JVM 10 例，JNI 冒烟保持 `[smoke] PASS`；与 EGM 0.8.0 真实 MCP Server 互操作复跑通过。
+
+### skill `egmc` V1.0.1（EGS 复审）
+
+- 同步 0.1.1 基线、token 可见 ASCII 规则、Android 明文 HTTP（usesCleartextTraffic / network security config）坑表与红线；
+- 固定事实压缩、错误与门面事实合并；`egs-lint` PASS，双副本字节一致。
+
+### EGMC CLI 1.0.1
+
+- `validate-config` 与 SDK 校验同步：token 仅可见 ASCII；拒绝含空白/控制字符/反斜杠的 URL；
+- `preflight` 增加 `egmc-jni` 依赖版本检查。
+
+### 发布集
+
+- dist 五件对应 0.1.1；`scripts/verify.sh` FAIL=0；远端资产 SHA-256 回读一致。
+
 ## 0.1.0 — 2026-12-29
 
 首个可发布版本：EGMC — Elegant Geek MCP Client（独立 MCP 客户端 SDK 组件）+ `egmc` skill V1.0.0 + EGMC CLI 1.0.0。

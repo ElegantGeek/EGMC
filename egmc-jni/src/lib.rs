@@ -194,7 +194,6 @@ pub extern "system" fn Java_com_elegantgeek_egmc_EgmcNative_nativeClose(
         let Some(client) = inner.client.take() else {
             return Ok(Value::Null);
         };
-        drop(inner);
         let result = inst.runtime.block_on(client.close());
         match result {
             Ok(()) => Ok(Value::Null),

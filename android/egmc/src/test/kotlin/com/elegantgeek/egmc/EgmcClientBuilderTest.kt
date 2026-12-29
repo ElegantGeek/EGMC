@@ -35,6 +35,7 @@ class EgmcClientBuilderTest {
             { url = "" },
             { bearerToken = "" },
             { bearerToken = "bad token" },
+            { bearerToken = "令牌" },
             { headers["Authorization"] = "Bearer x" },
             { headers["Bad Name"] = "v" },
             { headers["X-A"] = "line1\r\nline2" },

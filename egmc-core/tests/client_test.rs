@@ -575,6 +575,24 @@ async fn http_401_when_token_wrong() {
 }
 
 #[tokio::test]
+async fn connection_refused_maps_to_transport_error() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let url = format!("http://127.0.0.1:{port}/mcp");
+    let err = EgmcClient::connect(
+        EgmcClientConfig::new(&url)
+            .with_bearer_token("secret-token-xyz")
+            .with_timeout_ms(1_000),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code(), "transport", "err={err}");
+    assert_eq!(err.phase(), Some("initialize"));
+    assert!(!err.to_string().contains("secret-token-xyz"));
+}
+
+#[tokio::test]
 async fn close_accepts_405_and_reports_500() {
     let (url, state) = spawn_mock(Some("test-token")).await;
     let client = connect(&url, &state).await;
@@ -599,6 +617,7 @@ async fn config_errors_fail_before_network() {
         EgmcClientConfig::new("http://127.0.0.1/mcp").with_bearer_token(""),
         EgmcClientConfig::new("http://127.0.0.1/mcp").with_bearer_token("a b"),
         EgmcClientConfig::new("http://127.0.0.1/mcp").with_bearer_token("a\nb"),
+        EgmcClientConfig::new("http://127.0.0.1/mcp").with_bearer_token("令牌"),
         EgmcClientConfig::new("http://127.0.0.1/mcp").with_header("Authorization", "Bearer x"),
         EgmcClientConfig::new("http://127.0.0.1/mcp").with_header("Bad Name", "v"),
         EgmcClientConfig::new("http://127.0.0.1/mcp").with_header("X-A", "line1\r\nline2"),

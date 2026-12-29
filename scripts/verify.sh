@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# EGMC（Elegant Geek MCP Client）0.1.0 纯客户端 SDK 验收脚本。
+# EGMC（Elegant Geek MCP Client）0.1.1 纯客户端 SDK 验收脚本。
 # 步骤：Rust build / test（计数基线）/ doc / fmt+clippy；
 # Android AAR 与本地 maven（POM、校验和、metadata、AAR 公共类、.so ELF/JNI 符号）；
 # Android JVM 测试结果；发布集五件与 SHA-256 校验单；文档 / 版本 / skill 双副本一致性。
@@ -22,17 +22,17 @@ for arg in "$@"; do
   esac
 done
 
-# ---------- 0.1.0 基线快照（2026-12-29） ----------
-VERSION="0.1.0"
+# ---------- 0.1.1 基线快照（2026-12-30） ----------
+VERSION="0.1.1"
 SKILL_VERSION="$(sed -n 's/^  version: "\(.*\)"/\1/p' skills/egmc/SKILL.md | head -1)"
 [ -n "$SKILL_VERSION" ] || { echo "ERROR: 无法从 skills/egmc/SKILL.md 读取 version" >&2; exit 2; }
-BASE_AAR_SIZE=1924573
-BASE_AAR_SHA="1dba9a41c37363631fdd2474be0e58a0f8eaafd477ec59e1082ac2a6720c10e0"
+BASE_AAR_SIZE=1926299
+BASE_AAR_SHA="38207c969fbb368b241d46f2673dab3a41f9d69fa4f30aaf0f61d3a5c5132751"
 BASE_POM_SIZE=914
-BASE_POM_SHA="018f71e96aa8d333bb87cb3a3c31aba9066048ab98e5b17278decf800a148807"
-BASE_SO_SIZE=5080408
-BASE_SO_SHA="100b4947fec8bb0742fde61bd6a6afdeaa558ae84f6ab75c727db55560d532e8"
-BASE_TESTS_UNIT_MIN=21
+BASE_POM_SHA="2eb564d14b9eb0a93005b626b2840d8d1701fec33d6ae4c060db26c036b601fe"
+BASE_SO_SIZE=5077952
+BASE_SO_SHA="a42671d8c26d6f620b1044132fdb0eb69d15288dd2fbd02b876e850623d9672c"
+BASE_TESTS_UNIT_MIN=24
 BASE_DOCTEST_MIN=1
 BASE_JVM_TESTS_MIN=10
 BASE_JVM_SUITES_MIN=3

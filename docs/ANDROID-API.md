@@ -1,6 +1,6 @@
-# EGMC Android API（AAR 0.1.0）
+# EGMC Android API（AAR 0.1.1）
 
-> 坐标 `com.elegantgeek.egmc:egmc:0.1.0` · namespace `com.elegantgeek.egmc` · minSdk 24 / compileSdk 35 / JDK 17 · ABI `arm64-v8a` · AAR 已合并 `INTERNET` 权限 · 依赖 `kotlin-stdlib 2.4.20`（api）。
+> 坐标 `com.elegantgeek.egmc:egmc:0.1.1` · namespace `com.elegantgeek.egmc` · minSdk 24 / compileSdk 35 / JDK 17 · ABI `arm64-v8a` · AAR 已合并 `INTERNET` 权限 · 依赖 `kotlin-stdlib 2.4.20`（api）。
 
 ## 1. 引入
 
@@ -9,10 +9,14 @@
 maven { url = uri("<EGMC 仓库根>/android/maven") }
 
 // 模块依赖
-implementation("com.elegantgeek.egmc:egmc:0.1.0")
+implementation("com.elegantgeek.egmc:egmc:0.1.1")
 ```
 
-或直接使用 `libs/egmc-0.1.0.aar`（此时显式加 `kotlin-stdlib:2.4.20` 并保留 AAR 的 consumer ProGuard 规则 `proguard.txt`）。`consumer-rules.pro` 已随 AAR 下发：保留全部公共 API、模型类与 `EgmcNative` / native 方法名。
+或直接使用 `libs/egmc-0.1.1.aar`（此时显式加 `kotlin-stdlib:2.4.20` 并保留 AAR 的 consumer ProGuard 规则 `proguard.txt`）。`consumer-rules.pro` 已随 AAR 下发：保留全部公共 API、模型类与 `EgmcNative` / native 方法名。
+
+## 1.1 网络权限与明文 HTTP
+
+AAR 清单已合并 `INTERNET` 权限，SDK 不放开全局明文流量。Android 9+（targetSdk 28+）宿主若要连接 `http://` 端点（含本机 `http://127.0.0.1:<port>/mcp`），需在宿主 App 自行配置 `android:usesCleartextTraffic="true"`，或使用仅放行目标域名的 network security config；生产环境建议使用 `https://`。否则会收到系统 `CLEARTEXT communication ... not permitted` 错误（表现为 `transport` / 连接失败）。SDK 不修改宿主的网络安全配置。
 
 ## 2. 线程约束（必须遵守）
 
@@ -145,4 +149,4 @@ cd android
 
 - JVM 单测（10 例）：`EgmcModelsTest`（6）、`EgmcClientBuilderTest`（3）、`JvmSmokeTest`（1，真实 `libegmc_jni.so` + 测试内置 Raw HTTP MCP 服务端全链路，记录 `[smoke] PASS`）。
 - `JvmSmokeTest` 需要 `target/debug/libegmc_jni.so` 已构建（`build-rust.sh` 第 1 步）；`java.library.path` 已在 `build.gradle.kts` 配置。
-- 本地 maven 输出：`android/maven/com/elegantgeek/egmc/egmc/0.1.0/`（AAR、POM、md5/sha1/sha256/sha512）+ `maven-metadata.xml`。
+- 本地 maven 输出：`android/maven/com/elegantgeek/egmc/egmc/0.1.1/`（AAR、POM、md5/sha1/sha256/sha512）+ `maven-metadata.xml`。

@@ -13,7 +13,7 @@ name = "egmc_jni"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-egmc-core = { path = "../egmc-core", version = "0.1.0" }
+egmc-core = { path = "../egmc-core", version = "0.1.1" }
 jni = "0.21"
 serde_json.workspace = true
 tokio.workspace = true

@@ -33,7 +33,6 @@ android {
         unitTests.all {
             // host 编译的 cdylib（EGMC/target/debug/libegmc_jni.so）供 JVM 冒烟加载
             it.systemProperty("java.library.path", "${rootProject.projectDir}/../target/debug")
-            it.jvmArgs("--add-modules", "jdk.httpserver")
         }
     }
 }
@@ -52,7 +51,7 @@ publishing {
         create<MavenPublication>("release") {
             groupId = "com.elegantgeek.egmc"
             artifactId = "egmc"
-            version = "0.1.0"
+            version = "0.1.1"
             artifact(aarReleasePath) {
                 extension = "aar"
             }

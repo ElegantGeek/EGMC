@@ -1,6 +1,6 @@
 # EGMC 传输层说明（TRANSPORT）
 
-> 适用于 `egmc-host` 0.1.0（Streamable HTTP / SSE / stdio）。
+> 适用于 `egmc-host` 0.1.1（Streamable HTTP / SSE / stdio）。
 
 ## 1. Streamable HTTP
 

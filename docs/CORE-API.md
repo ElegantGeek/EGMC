@@ -1,4 +1,4 @@
-# egmc-core Rust API（0.1.0）
+# egmc-core Rust API（0.1.1）
 
 > crate `egmc-core`（lib 名 `egmc_core`），依赖 `egmc-host`。纯客户端 SDK 内核：协议类型、会话状态机、请求/响应映射、工具/资源/提示 API。
 
@@ -9,7 +9,7 @@
 | 字段 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
 | `url` | `String` | 必填 | 仅 `http://` / `https://`；禁止内嵌用户名密码与 `#fragment` |
-| `bearer_token` | `Option<String>` | `None` | 非空、无空白/控制字符；仅以 `Authorization: Bearer` 发送 |
+| `bearer_token` | `Option<String>` | `None` | 非空、仅可见 ASCII（0x21..=0x7E，禁止空白/控制字符/非 ASCII）；仅以 `Authorization: Bearer` 发送 |
 | `headers` | `Vec<(String, String)>` | `[]` | 自定义请求头；名称合法、值可见 ASCII；禁止覆盖协议保留头、禁止重复 |
 | `timeout_ms` | `u64` | `30_000` | 单次请求超时（1..=600_000 ms） |
 | `max_response_bytes` | `usize` | `4 * 1024 * 1024` | 响应体 / SSE 累计与单事件上限（1..=256 MiB） |

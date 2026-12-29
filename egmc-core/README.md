@@ -1,6 +1,6 @@
 # egmc-core
 
-> EGMC — Elegant Geek MCP Client 内核 crate（0.1.0，Apache-2.0）。
+> EGMC — Elegant Geek MCP Client 内核 crate（0.1.1，Apache-2.0）。
 
 - `src/config.rs`：`EgmcClientConfig`（HTTP）与 `EgmcStdioConfig` 及严格校验 / JSON 配置解析 / 脱敏输出；
 - `src/error.rs`：`EgmcError`（code / message / httpStatus / rpcCode / data / phase）；
@@ -16,6 +16,6 @@
 cargo test -p egmc-core --offline
 ```
 
-- `tests/client_test.rs`：基于 axum 本地 mock server 的集成测试 13 例；
-- `tests/stdio_test.rs`：stdio 传输 3 例；
+- `tests/client_test.rs`：基于 axum 本地 mock server 的集成测试 14 例；
+- `tests/stdio_test.rs`：stdio 传输 4 例（往返 / 超长行 / 进程退出 / 非法配置）；
 - 1 条 doctest。

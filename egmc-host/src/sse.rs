@@ -52,11 +52,11 @@ impl SseParser {
             }
             if byte == b'\r' {
                 self.pending_cr = true;
-                self.process_line(&mut events);
+                self.process_line(&mut events)?;
                 continue;
             }
             if byte == b'\n' {
-                self.process_line(&mut events);
+                self.process_line(&mut events)?;
                 continue;
             }
             if self.line.len() >= self.max_event_size {
@@ -68,23 +68,23 @@ impl SseParser {
     }
 
     /// Flush any trailing event at EOF (an event without a final blank line).
-    pub fn finish(&mut self) -> Vec<SseEvent> {
+    pub fn finish(&mut self) -> Result<Vec<SseEvent>, HostError> {
         let mut events = Vec::new();
         if !self.line.is_empty() {
-            self.process_line(&mut events);
+            self.process_line(&mut events)?;
         }
         self.dispatch(&mut events);
-        events
+        Ok(events)
     }
 
-    fn process_line(&mut self, events: &mut Vec<SseEvent>) {
+    fn process_line(&mut self, events: &mut Vec<SseEvent>) -> Result<(), HostError> {
         let line = std::mem::take(&mut self.line);
         if line.is_empty() {
             self.dispatch(events);
-            return;
+            return Ok(());
         }
         if line[0] == b':' {
-            return; // comment
+            return Ok(()); // comment
         }
         let text = String::from_utf8_lossy(&line);
         let (field, value) = match text.find(':') {
@@ -97,12 +97,12 @@ impl SseParser {
         };
         match field {
             "data" => {
+                let extra = value.len() + usize::from(!self.data.is_empty());
+                if self.data.len() + extra > self.max_event_size {
+                    return Err(HostError::response_too_large(self.max_event_size));
+                }
                 if !self.data.is_empty() {
                     self.data.push(b'\n');
-                }
-                if self.data.len() + value.len() > self.max_event_size {
-                    self.data.clear();
-                    return;
                 }
                 self.data.extend_from_slice(value.as_bytes());
             }
@@ -110,6 +110,7 @@ impl SseParser {
             "id" => self.id = Some(value.to_string()),
             _ => {}
         }
+        Ok(())
     }
 
     fn dispatch(&mut self, events: &mut Vec<SseEvent>) {
@@ -137,7 +138,7 @@ mod tests {
         for c in chunks {
             out.extend(parser.push(c).unwrap());
         }
-        out.extend(parser.finish());
+        out.extend(parser.finish().unwrap());
         out
     }
 
@@ -192,6 +193,14 @@ mod tests {
     fn rejects_oversized_line() {
         let mut p = SseParser::new(8);
         let err = p.push(b"data: 123456789\n\n").unwrap_err();
+        assert_eq!(err.code, "response_too_large");
+    }
+
+    #[test]
+    fn rejects_accumulated_multiline_data_over_limit() {
+        let mut p = SseParser::new(16);
+        // 每行长度都 ≤ 16，但两行 data 拼接后超过 16 → 报错而非静默丢弃事件
+        let err = p.push(b"data: 12345678\ndata: 87654321\n").unwrap_err();
         assert_eq!(err.code, "response_too_large");
     }
 }

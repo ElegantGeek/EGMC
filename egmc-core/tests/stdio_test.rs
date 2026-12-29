@@ -85,6 +85,25 @@ async fn stdio_round_trip() {
 }
 
 #[tokio::test]
+async fn stdio_oversized_line_surfaces_response_too_large() {
+    if !python3_available() {
+        eprintln!("skip: python3 not available");
+        return;
+    }
+    let script = r#"
+import sys
+sys.stdin.readline()
+sys.stdout.write("x" * 4096 + "\n")
+sys.stdout.flush()
+"#;
+    let mut cfg = EgmcStdioConfig::new("python3").with_args(["-u", "-c", script]);
+    cfg.max_response_bytes = 256;
+    let err = EgmcClient::connect_stdio(cfg).await.unwrap_err();
+    assert_eq!(err.code(), "response_too_large");
+    assert_eq!(err.phase(), Some("initialize"));
+}
+
+#[tokio::test]
 async fn stdio_process_exit_surfaces_transport_error() {
     if !python3_available() {
         eprintln!("skip: python3 not available");

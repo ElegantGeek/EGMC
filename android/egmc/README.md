@@ -1,12 +1,14 @@
 # EGMC Android SDK（`:egmc`）
 
-> 坐标 `com.elegantgeek.egmc:egmc:0.1.0` · Kotlin AAR 门面 · minSdk 24 / compileSdk 35 / JDK 17 · ABI `arm64-v8a` · 已合并 `INTERNET` 权限。
+> 坐标 `com.elegantgeek.egmc:egmc:0.1.1` · Kotlin AAR 门面 · minSdk 24 / compileSdk 35 / JDK 17 · ABI `arm64-v8a` · 已合并 `INTERNET` 权限。
 
 ## 集成
 
+> 明文 HTTP：AAR 不放开全局明文流量；若宿主要连 `http://` 端点（targetSdk 28+），需自行配置 `android:usesCleartextTraffic="true"` 或限定域名的 network security config（生产建议 `https://`）。
+
 ```kotlin
 maven { url = uri("<EGMC>/android/maven") }
-implementation("com.elegantgeek.egmc:egmc:0.1.0")
+implementation("com.elegantgeek.egmc:egmc:0.1.1")
 ```
 
 - 依赖：`kotlin-stdlib:2.4.20`（api）；`consumer-rules.pro` 随 AAR `proguard.txt` 下发（保留公共 API、模型、`EgmcNative` 与 native 方法名）。

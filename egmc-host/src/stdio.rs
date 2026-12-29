@@ -120,16 +120,11 @@ impl StdioTransport {
             return Ok(Vec::new());
         };
 
-        let mut buf = Vec::new();
         let mut messages = Vec::new();
         let mut total = 0usize;
         loop {
-            buf.clear();
-            let n = stdout
-                .read_until(b'\n', &mut buf)
-                .await
-                .map_err(|e| HostError::transport(format!("读取 stdio 进程输出失败: {e}")))?;
-            if n == 0 {
+            let remaining = self.max_response_bytes.saturating_sub(total);
+            let Some(buf) = read_line_limited(stdout, remaining).await? else {
                 let status = child.try_wait().ok().flatten();
                 let detail = match status {
                     Some(s) => format!("退出状态 {s}"),
@@ -138,8 +133,8 @@ impl StdioTransport {
                 return Err(HostError::transport(format!(
                     "stdio 服务进程已关闭，未收到请求 id={expected_id} 的响应（{detail}）"
                 )));
-            }
-            total += n;
+            };
+            total += buf.len();
             if total > self.max_response_bytes {
                 return Err(HostError::response_too_large(self.max_response_bytes));
             }
@@ -165,5 +160,48 @@ impl StdioTransport {
         let _ = guard.child.start_kill();
         let _ = guard.child.wait().await;
         Ok(())
+    }
+}
+
+/// Read one `\n`-terminated line without ever buffering more than `limit + chunk` bytes.
+async fn read_line_limited(
+    reader: &mut BufReader<ChildStdout>,
+    limit: usize,
+) -> Result<Option<Vec<u8>>, HostError> {
+    let mut out = Vec::new();
+    loop {
+        let (chunk_len, newline_pos) = {
+            let available = reader
+                .fill_buf()
+                .await
+                .map_err(|e| HostError::transport(format!("读取 stdio 进程输出失败: {e}")))?;
+            if available.is_empty() {
+                return if out.is_empty() {
+                    Ok(None)
+                } else {
+                    Ok(Some(out))
+                };
+            }
+            match available.iter().position(|&b| b == b'\n') {
+                Some(pos) => {
+                    out.extend_from_slice(&available[..=pos]);
+                    (pos + 1, Some(pos))
+                }
+                None => {
+                    out.extend_from_slice(available);
+                    (available.len(), None)
+                }
+            }
+        };
+        reader.consume(chunk_len);
+        if newline_pos.is_some() {
+            if out.len() > limit {
+                return Err(HostError::response_too_large(limit));
+            }
+            return Ok(Some(out));
+        }
+        if out.len() > limit {
+            return Err(HostError::response_too_large(limit));
+        }
     }
 }

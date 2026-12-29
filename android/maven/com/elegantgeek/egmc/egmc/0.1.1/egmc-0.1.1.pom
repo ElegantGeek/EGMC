@@ -3,7 +3,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>com.elegantgeek.egmc</groupId>
   <artifactId>egmc</artifactId>
-  <version>0.1.0</version>
+  <version>0.1.1</version>
   <packaging>aar</packaging>
   <name>EGMC Android SDK</name>
   <description>Kotlin facade AAR for the EGMC (Elegant Geek MCP Client) SDK</description>
