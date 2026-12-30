@@ -31,7 +31,7 @@ impl EgmcError {
     }
 
     pub fn config(message: impl Into<String>) -> Self {
-        Self::new("config", message)
+        Self::new("config", message).with_phase("config")
     }
 
     pub fn invalid_argument(message: impl Into<String>) -> Self {

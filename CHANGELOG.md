@@ -1,5 +1,33 @@
 # EGMC 更新记录
 
+## 0.1.2 — 2026-12-30
+
+Review loop 反复扫描 → 修复 → 复审收敛（SDK 0.1.2 / skill V1.0.2 / EGMC CLI 1.0.2）。
+
+### SDK 修复
+
+- SSE：命中期望 JSON-RPC `id` 后立即返回，不再解析同连接残留的半行/后续事件（避免成功响应被误判 `parse` 或 `response_too_large`）；SSE 事件为 JSON-RPC 批量数组时明确 `parse` 错误（新增回归测试）。
+- stdio：超时取消时保留已读半行到 `pending` 缓冲，下一次请求继续读取，流不错位（新增超时→ping 回归测试）；`stderr` 改固定 4 KiB 缓冲后台排水，避免超长 stderr 行无界分配。
+- HTTP 协议：显式 `"error": null` 与 `result` 并存时按成功处理；`connect()` 在 initialize / initialized 阶段失败时尽力 `DELETE` 清理已创建会话；`egmc-probe` 在业务调用失败路径也会 `close()` 释放会话；`EgmcError::config` 统一携带 `phase=config`。
+- 配置：URL 拒绝空白/控制字符/反斜杠与通配符主机 `0.0.0.0` / `::`；传输层 URL 规范化（IDN → punycode）；camelCase / snake_case 同字段别名不得同时出现；`EgmcStdioConfig` / `HostStdioConfig` 的 `Debug` 对 args / env 值脱敏（仅显示 `args_count` 与 env 键名）；声明 Rust MSRV 1.85。
+- JNI / Android：`EgmcClient` 同一把锁串行公共方法（含 `close`），消除并发 close 与调用竞态；只读 getter 不参与调用锁，JNI 网络调用不再持实例锁，UI 查询不会被在途请求阻塞（JVM 冒烟新增慢请求期间 getter 非阻塞断言）；`complete()` 错误 phase 修正为 `completion/complete`，并校验空白 argument name 抛 `invalid_argument`；Rust `EgmcClient::close(&self)` 支持共享引用幂等关闭。
+- 测试：Rust 30 例（host 6、core/client 19、stdio 5）+ 1 doctest；JVM 10 例；JNI 符号集合由 verify 精确比对 17 个契约符号。
+
+### skill `egmc` V1.0.2（EGS 复审）
+
+- 同步 0.1.2 基线、URL 规则、JSON 别名约束、getter 非阻塞与 `close(&self)` 事实；更新 probe 自动重建过期二进制说明；`egs-lint` PASS，双副本字节一致。
+
+### EGMC CLI 1.0.2
+
+- `validate-config` 同步 URL 通配符/空白规则、空 `#fragment` 拒绝与重复别名拒绝；
+- `preflight` 增加 Java 版本 < 17 警告；
+- `probe` 检测 `egmc-probe` 早于 SDK 源码时自动重建，`EGMC_PROBE_BIN` 指向不存在文件时报错；
+- `verify.sh` 增加 17 个 JNI 符号集合精确 diff 与 CLI 自检（version/info/validate-config）。
+
+### 发布集
+
+- dist 五件对应 0.1.2；`scripts/verify.sh` FAIL=0；与 EGM 0.10.1 互操作与 `egmc probe` 复跑通过；远端资产 SHA-256 回读一致。
+
 > 本文件记录 EGMC SDK / skill / CLI 的版本变更。SDK 与 AAR 同版本；skill 版本独立（`V<major>.<minor>.<patch>`）；CLI 跟随 skill 版本。
 
 ## 0.1.1 — 2026-12-30

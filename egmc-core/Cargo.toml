@@ -2,6 +2,7 @@
 name = "egmc-core"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "EGMC core: MCP client SDK (protocol types, session state machine, requests, tools/resources/prompts)"
 readme = "README.md"
@@ -17,7 +18,7 @@ name = "egmc-probe"
 path = "src/bin/egmc-probe.rs"
 
 [dependencies]
-egmc-host = { path = "../egmc-host", version = "0.1.1" }
+egmc-host = { path = "../egmc-host", version = "0.1.2" }
 serde_json.workspace = true
 tokio.workspace = true
 url.workspace = true

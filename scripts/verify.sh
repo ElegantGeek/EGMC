@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# EGMC（Elegant Geek MCP Client）0.1.1 纯客户端 SDK 验收脚本。
+# EGMC（Elegant Geek MCP Client）0.1.2 纯客户端 SDK 验收脚本。
 # 步骤：Rust build / test（计数基线）/ doc / fmt+clippy；
 # Android AAR 与本地 maven（POM、校验和、metadata、AAR 公共类、.so ELF/JNI 符号）；
 # Android JVM 测试结果；发布集五件与 SHA-256 校验单；文档 / 版本 / skill 双副本一致性。
@@ -22,17 +22,17 @@ for arg in "$@"; do
   esac
 done
 
-# ---------- 0.1.1 基线快照（2026-12-30） ----------
-VERSION="0.1.1"
+# ---------- 0.1.2 基线快照（2026-12-30） ----------
+VERSION="0.1.2"
 SKILL_VERSION="$(sed -n 's/^  version: "\(.*\)"/\1/p' skills/egmc/SKILL.md | head -1)"
 [ -n "$SKILL_VERSION" ] || { echo "ERROR: 无法从 skills/egmc/SKILL.md 读取 version" >&2; exit 2; }
-BASE_AAR_SIZE=1926299
-BASE_AAR_SHA="38207c969fbb368b241d46f2673dab3a41f9d69fa4f30aaf0f61d3a5c5132751"
+BASE_AAR_SIZE=1943941
+BASE_AAR_SHA="40b635cd32978b0d97040b5c079a677350a9a79266e2a05f82130085a1a69ddc"
 BASE_POM_SIZE=914
-BASE_POM_SHA="2eb564d14b9eb0a93005b626b2840d8d1701fec33d6ae4c060db26c036b601fe"
-BASE_SO_SIZE=5077952
-BASE_SO_SHA="a42671d8c26d6f620b1044132fdb0eb69d15288dd2fbd02b876e850623d9672c"
-BASE_TESTS_UNIT_MIN=24
+BASE_POM_SHA="a590e4886800a5e8e50be86f8d6a01376d49cc037acebed998653ed15cb671f6"
+BASE_SO_SIZE=5119032
+BASE_SO_SHA="43c9ca3bddc2d4edbc12342afc2dacce66f85c54a3455705a44007bcf5a32cab"
+BASE_TESTS_UNIT_MIN=30
 BASE_DOCTEST_MIN=1
 BASE_JVM_TESTS_MIN=10
 BASE_JVM_SUITES_MIN=3
@@ -72,13 +72,13 @@ echo "=========================================================="
 
 # ---------- 1. Rust 构建 ----------
 echo
-echo "== 1/9 cargo build --workspace --offline =="
+echo "== 1/8 cargo build --workspace --offline =="
 run cargo build --workspace --offline
 [ "$RC" -eq 0 ] && ok "cargo build --workspace --offline" || bad "cargo build --workspace --offline"
 
 # ---------- 2. Rust 测试 ----------
 echo
-echo "== 2/9 cargo test --workspace --offline（解析 passed/failed/doctest） =="
+echo "== 2/8 cargo test --workspace --offline（解析 passed/failed/doctest） =="
 TEST_LOG="$TMP_DIR/cargo-test.log"
 RC=0
 cargo test --workspace --offline >"$TEST_LOG" 2>&1 || RC=$?
@@ -116,13 +116,13 @@ fi
 
 # ---------- 3. Rust 文档 ----------
 echo
-echo "== 3/9 cargo doc --workspace --no-deps --offline =="
+echo "== 3/8 cargo doc --workspace --no-deps --offline =="
 run cargo doc --workspace --no-deps --offline
 [ "$RC" -eq 0 ] && ok "cargo doc --workspace --no-deps --offline" || bad "cargo doc --workspace --no-deps --offline"
 
 # ---------- 4. 格式与 lint ----------
 echo
-echo "== 4/9 cargo fmt --check / cargo clippy =="
+echo "== 4/8 cargo fmt --check / cargo clippy =="
 run cargo fmt --all -- --check
 [ "$RC" -eq 0 ] && ok "cargo fmt --all -- --check" || bad "cargo fmt --all -- --check"
 CLIPPY_LOG="$TMP_DIR/clippy.log"
@@ -140,12 +140,12 @@ fi
 # ---------- 5. Android AAR / maven / POM / 摘要 ----------
 if [ "$SKIP_ANDROID" -eq 1 ]; then
   echo
-  echo "== 5/9 Android AAR / maven 核对（--skip-android，已跳过） =="
-  echo "== 6/9 Android JVM 测试结果（--skip-android，已跳过） =="
-  echo "== 7/9 发布集与校验单（--skip-android，已跳过） =="
+  echo "== 5/8 Android AAR / maven 核对（--skip-android，已跳过） =="
+  echo "== 6/8 Android JVM 测试结果（--skip-android，已跳过） =="
+  echo "== 7/8 发布集与校验单（--skip-android，已跳过） =="
 else
   echo
-  echo "== 5/9 Android AAR / maven / POM / 摘要核对 =="
+  echo "== 5/8 Android AAR / maven / POM / 摘要核对 =="
   AAR="android/egmc/build/outputs/aar/egmc-release.aar"
   MVN_DIR="android/maven/com/elegantgeek/egmc/egmc/$VERSION"
   MVN_AAR="$MVN_DIR/egmc-$VERSION.aar"
@@ -180,9 +180,33 @@ else
     [ "$elf_class" = "ELF64" ]   || { bad "$label .so Class=$elf_class（期望 ELF64）"; return 1; }
     [ "$elf_machine" = "AArch64" ] || { bad "$label .so Machine=$elf_machine（期望 AArch64）"; return 1; }
     [ "$elf_type" = "DYN" ]      || { bad "$label .so Type=$elf_type（期望 DYN）"; return 1; }
-    symbols="$(nm -D --defined-only "$so" | grep -c 'Java_com_elegantgeek_egmc_EgmcNative_' || true)"
-    [ "$symbols" -eq "$BASE_JNI_SYMBOLS" ] || { bad "$label .so JNI 符号数 $symbols ≠ $BASE_JNI_SYMBOLS"; return 1; }
-    ok "$label .so：$size B，ELF64 / AArch64 / DYN，$BASE_JNI_SYMBOLS 个 JNI 符号导出"
+    nm -D --defined-only "$so" | awk '{print $3}' | grep '^Java_com_elegantgeek_egmc_EgmcNative_' | LC_ALL=C sort > "$TMP_DIR/jni-actual.txt" || true
+    cat > "$TMP_DIR/jni-expected.txt" <<'JNISYMS'
+Java_com_elegantgeek_egmc_EgmcNative_nativeCallRaw
+Java_com_elegantgeek_egmc_EgmcNative_nativeCallTool
+Java_com_elegantgeek_egmc_EgmcNative_nativeCapabilities
+Java_com_elegantgeek_egmc_EgmcNative_nativeClose
+Java_com_elegantgeek_egmc_EgmcNative_nativeConnect
+Java_com_elegantgeek_egmc_EgmcNative_nativeDestroy
+Java_com_elegantgeek_egmc_EgmcNative_nativeGetPrompt
+Java_com_elegantgeek_egmc_EgmcNative_nativeIsConnected
+Java_com_elegantgeek_egmc_EgmcNative_nativeListPrompts
+Java_com_elegantgeek_egmc_EgmcNative_nativeListResourceTemplates
+Java_com_elegantgeek_egmc_EgmcNative_nativeListResources
+Java_com_elegantgeek_egmc_EgmcNative_nativeListTools
+Java_com_elegantgeek_egmc_EgmcNative_nativeNew
+Java_com_elegantgeek_egmc_EgmcNative_nativePing
+Java_com_elegantgeek_egmc_EgmcNative_nativeReadResource
+Java_com_elegantgeek_egmc_EgmcNative_nativeServerInfo
+Java_com_elegantgeek_egmc_EgmcNative_nativeSessionId
+JNISYMS
+    LC_ALL=C sort "$TMP_DIR/jni-expected.txt" -o "$TMP_DIR/jni-expected.txt"
+    if diff -q "$TMP_DIR/jni-expected.txt" "$TMP_DIR/jni-actual.txt" >/dev/null 2>&1; then
+      ok "$label .so：$size B，ELF64 / AArch64 / DYN，$BASE_JNI_SYMBOLS 个 JNI 符号与契约完全一致"
+    else
+      bad "$label .so JNI 符号集合与契约不一致：$(diff "$TMP_DIR/jni-expected.txt" "$TMP_DIR/jni-actual.txt" | head -6 | tr '\n' ' ')"
+      return 1
+    fi
   }
 
   extract_so() {
@@ -335,7 +359,7 @@ else
 
   # ---------- 6. Android JVM 测试结果 ----------
   echo
-  echo "== 6/9 Android JVM 测试结果（JUnit XML） =="
+  echo "== 6/8 Android JVM 测试结果（JUnit XML） =="
   JVM_DIR="android/egmc/build/test-results/testDebugUnitTest"
   JVM_XMLS=("$JVM_DIR"/TEST-*.xml)
   if [ ! -f "${JVM_XMLS[0]}" ]; then
@@ -373,7 +397,7 @@ PYJVM
 
   # ---------- 7. 发布集与校验单 ----------
   echo
-  echo "== 7/9 发布集与校验单 =="
+  echo "== 7/8 发布集与校验单 =="
   DIST="$ROOT/dist"
   DIST_AAR="$DIST/EGMC-$VERSION.aar"
   DIST_MZIP="$DIST/EGMC-$VERSION-maven.zip"
@@ -446,7 +470,7 @@ fi
 
 # ---------- 9. 文档 / 版本 / skill ----------
 echo
-echo "== 8/9 文档 / 版本 / skill 双副本一致性 =="
+echo "== 8/8 文档 / 版本 / skill 双副本一致性 =="
 REQUIRED_DOCS=(
   README.md CHANGELOG.md
   docs/SPEC.md docs/CORE-API.md docs/ANDROID-API.md docs/TRANSPORT.md
@@ -534,6 +558,38 @@ if command -v egs-lint >/dev/null 2>&1; then
   fi
 else
   warn "未找到 egs-lint，跳过 skill 机械检查"
+fi
+
+CLI_PY="$ROOT/skills/egmc/egmc.py"
+if [ "$(python3 "$CLI_PY" version 2>/dev/null)" = "EGMC CLI $SKILL_VERSION" ]; then
+  ok "CLI version 输出 EGMC CLI $SKILL_VERSION"
+else
+  bad "CLI version 输出不符（期望 EGMC CLI $SKILL_VERSION）"
+fi
+if python3 "$CLI_PY" info --repo "$ROOT" --json > "$TMP_DIR/cli-info.json" 2>/dev/null \
+  && python3 - "$TMP_DIR/cli-info.json" "$VERSION" "$SKILL_VERSION" <<'PYINFO'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+assert d["sdk_version"] == sys.argv[2], d
+assert d["skill_version"] == sys.argv[3], d
+assert d["cli_version"] == sys.argv[3], d
+assert d["android_coord"] == f"com.elegantgeek.egmc:egmc:{sys.argv[2]}", d
+PYINFO
+then
+  ok "CLI info --json 版本/坐标一致"
+else
+  bad "CLI info --json 版本或坐标不一致"
+fi
+if printf '%s' '{"url":"http://127.0.0.1:8080/mcp","bearerToken":"tok","headers":{"X-A":"1"},"timeoutMs":5000,"maxResponseBytes":1024}' \
+  | python3 "$CLI_PY" validate-config - --json > /dev/null 2>&1; then
+  ok "CLI validate-config 接受合法配置"
+else
+  bad "CLI validate-config 误拒合法配置"
+fi
+if printf '%s' '{"url":"http://0.0.0.0:8080/mcp"}' | python3 "$CLI_PY" validate-config - > /dev/null 2>&1; then
+  bad "CLI validate-config 未拒绝通配符主机 0.0.0.0"
+else
+  ok "CLI validate-config 拒绝非法配置（0.0.0.0）"
 fi
 
 # ---------- 汇总 ----------

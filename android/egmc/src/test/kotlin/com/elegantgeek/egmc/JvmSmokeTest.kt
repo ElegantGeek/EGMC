@@ -11,7 +11,9 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -51,6 +53,9 @@ class JvmSmokeTest {
             Collections.synchronizedList(mutableListOf())
         val sseMode = AtomicBoolean(false)
         val forcedStatus = AtomicReference<Int?>(null)
+        val slowMethod = AtomicReference<String?>(null)
+        val slowDelayMs = AtomicInteger(0)
+        val slowStarted = CountDownLatch(1)
         val deleteCount = AtomicInteger(0)
         @Volatile
         private var sessionId: String? = null
@@ -170,6 +175,10 @@ class JvmSmokeTest {
             val method = body.optString("method")
             val id = body.opt("id")
             val params = body.optJSONObject("params") ?: JSONObject()
+            if (method == slowMethod.get()) {
+                slowStarted.countDown()
+                Thread.sleep(slowDelayMs.get().toLong())
+            }
 
             if (method == "initialize") {
                 sessionId = "jvm-sess-1"
@@ -346,13 +355,22 @@ class JvmSmokeTest {
                             ),
                         ),
                 )
-                "completion/complete" -> response.put(
-                    "result",
-                    JSONObject().put(
-                        "completion",
-                        JSONObject().put("values", JSONArray().put("a")).put("total", 2),
-                    ),
-                )
+                "completion/complete" -> {
+                    if (params.optJSONObject("argument")?.optString("value") == "boom") {
+                        response.put(
+                            "error",
+                            JSONObject().put("code", -32602).put("message", "bad completion"),
+                        )
+                    } else {
+                        response.put(
+                            "result",
+                            JSONObject().put(
+                                "completion",
+                                JSONObject().put("values", JSONArray().put("a")).put("total", 2),
+                            ),
+                        )
+                    }
+                }
                 "ping" -> response.put("result", JSONObject())
                 else -> response.put(
                     "error",
@@ -447,8 +465,60 @@ class JvmSmokeTest {
                     "w",
                 )
                 check(completion.optJSONObject("completion")?.optInt("total") == 2)
+                val invArg = runCatching {
+                    client.complete(
+                        JSONObject().put("type", "ref/prompt").put("name", "greet"),
+                        " ",
+                        "x",
+                    )
+                }.exceptionOrNull()
+                check(
+                    invArg is EgmcException &&
+                        invArg.code == "invalid_argument" &&
+                        invArg.phase == "completion/complete",
+                ) { "空 argument name 应报 invalid_argument@completion/complete，实际 $invArg" }
+                val compErr = runCatching {
+                    client.complete(
+                        JSONObject().put("type", "ref/prompt").put("name", "greet"),
+                        "who",
+                        "boom",
+                    )
+                }.exceptionOrNull()
+                check(
+                    compErr is EgmcException &&
+                        compErr.code == "protocol" &&
+                        compErr.rpcCode == -32602 &&
+                        compErr.phase == "completion/complete",
+                ) { "completion 错误应映射 phase=completion/complete，实际 $compErr" }
                 client.ping()
                 val raw = client.callRaw("ping")
+
+                // 进行中的网络调用不应阻塞只读属性（UI 查询不会 ANR）
+                server.slowMethod.set("resources/list")
+                server.slowDelayMs.set(1500)
+                val bgError = AtomicReference<Throwable?>(null)
+                val bg = Thread {
+                    try {
+                        client.listResources()
+                    } catch (t: Throwable) {
+                        bgError.set(t)
+                    }
+                }
+                bg.start()
+                check(server.slowStarted.await(2, TimeUnit.SECONDS)) { "慢请求未开始" }
+                val t0 = System.nanoTime()
+                val sidDuring = client.sessionId
+                val connectedDuring = client.isConnected
+                val infoDuring = client.serverInfo
+                val elapsedMs = (System.nanoTime() - t0) / 1_000_000
+                check(sidDuring == "jvm-sess-1" && connectedDuring && infoDuring?.name == "jvm-mock") {
+                    "慢请求期间 getter 结果异常: sid=$sidDuring connected=$connectedDuring info=$infoDuring"
+                }
+                check(elapsedMs < 700) { "getter 被进行中的网络调用阻塞了 ${elapsedMs}ms" }
+                bg.join(4000)
+                check(!bg.isAlive) { "慢请求未在预期时间内完成" }
+                check(bgError.get() == null) { "慢请求失败: ${bgError.get()}" }
+                server.slowMethod.set(null)
                 check(raw is JSONObject) { "callRaw 应返回原始 JSON result，实际 $raw" }
 
                 // 401 映射

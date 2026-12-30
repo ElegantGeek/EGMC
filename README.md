@@ -2,7 +2,7 @@
 
 > 独立的 MCP 客户端 SDK 组件：Rust 内核（`egmc-core` / `egmc-host` / `egmc-jni`）+ Android AAR（`com.elegantgeek.egmc:egmc`）+ 对接 skill `egmc` + 程序化 CLI `egmc`。
 >
-> 当前版本：**SDK 0.1.1** · skill **V1.0.1** · EGMC CLI **1.0.1**
+> 当前版本：**SDK 0.1.2** · skill **V1.0.2** · EGMC CLI **1.0.2**
 
 ## 定位与边界
 
@@ -28,16 +28,16 @@ EGMC/
 └── CHANGELOG.md
 ```
 
-## 能力范围（0.1.1）
+## 能力范围（0.1.2）
 
 - **传输**
   - Streamable HTTP：`POST` JSON-RPC、`Accept: application/json, text/event-stream`、JSON 与 SSE 两种响应、`Mcp-Session-Id` 初始化后保存并随请求携带、`MCP-Protocol-Version` 后续请求携带、Bearer token 与自定义请求头、`DELETE` 会话终止。
   - stdio：Rust / 桌面（换行分隔 JSON-RPC，子进程）；Android AAR 仅提供 HTTP。
-- **协议流程**：`initialize`（协议版本协商、`serverInfo` / `capabilities`）→ `notifications/initialized` → `tools/list`、`tools/call`、`resources/list`、`resources/read`、`resources/templates/list`、`prompts/list`、`prompts/get`、`completion/complete`、`ping`、取消（宿主自行调用 `call_raw`）、关闭会话。
+- **协议流程**：`initialize`（协议版本协商、`serverInfo` / `capabilities`）→ `notifications/initialized` → `tools/list`、`tools/call`、`resources/list`、`resources/read`、`resources/templates/list`、`prompts/list`、`prompts/get`、`completion/complete`、`ping`、`call_raw`、关闭会话（不封装 `notifications/cancelled` 取消通知）。
 - **结果模型**：保留原生 `CallToolResult` / content blocks / `structuredContent` / `isError`，所有类型带 `raw` JSON 访问入口；`isError=true` 是工具业务错误，协议错误抛独立错误类型。
 - **安全与限制**
   - token / 自定义敏感头不写日志、不出现在错误信息或 status；
-  - URL 只允许 `http://` / `https://`，禁止 URL 内嵌用户名密码；不做 DNS 自动发现；
+  - URL 只允许 `http://` / `https://`，禁止内嵌用户名密码、空白/控制字符/反斜杠与通配符主机 `0.0.0.0` / `::`；不做 DNS 自动发现；
   - 响应体上限默认 4 MiB（`maxResponseBytes`），超限报 `response_too_large`；
   - 超时默认 30 s（`timeoutMs`）；初版请求级互斥（串行）+ 可配置超时；
   - 不内置隐式重试 / 自动重连 / OAuth；不内置代理；不提供 UI 与配置存储。
@@ -74,7 +74,7 @@ client.close().await?;
 ```kotlin
 // settings.gradle.kts
 // maven { url = uri("<EGMC>/android/maven") } 或把 AAR 放入 libs/
-// implementation("com.elegantgeek.egmc:egmc:0.1.1")
+// implementation("com.elegantgeek.egmc:egmc:0.1.2")
 
 val client = EgmcClient.Builder().apply {
     url = "http://127.0.0.1:8080/mcp"
@@ -96,7 +96,7 @@ Thread {
 }.start()
 ```
 
-- 坐标 `com.elegantgeek.egmc:egmc:0.1.1`；minSdk 24 / compileSdk 35 / JDK 17；ABI `arm64-v8a`；AAR 已合并 `INTERNET`；依赖 `kotlin-stdlib 2.4.20`（api）。
+- 坐标 `com.elegantgeek.egmc:egmc:0.1.2`；minSdk 24 / compileSdk 35 / JDK 17；ABI `arm64-v8a`；AAR 已合并 `INTERNET`；依赖 `kotlin-stdlib 2.4.20`（api）。
 - 明文 HTTP：AAR 不放开全局明文；若 Android 宿主要连 `http://` 端点（targetSdk 28+），需由宿主自行配置 `android:usesCleartextTraffic="true"` 或限定域名的 network security config，生产建议使用 `https://`。
 - 详细 API 见 [docs/ANDROID-API.md](docs/ANDROID-API.md)。
 
@@ -129,7 +129,7 @@ bash scripts/package-release.sh    # 生成 dist/ 五件发布集
 ```
 
 - 需要：Rust 1.85+、Android SDK（compileSdk 35）、NDK、JDK 17、`cargo-ndk`。
-- 发布集（`dist/` 五件）：`EGMC-0.1.1.aar`、`EGMC-0.1.1-maven.zip`、`EGMC-0.1.1-src.tar.gz`、`EGMC-CHANGELOG-v0.1.1.md`、`EGMC-SHA256SUMS-v0.1.1.txt`。
+- 发布集（`dist/` 五件）：`EGMC-0.1.2.aar`、`EGMC-0.1.2-maven.zip`、`EGMC-0.1.2-src.tar.gz`、`EGMC-CHANGELOG-v0.1.2.md`、`EGMC-SHA256SUMS-v0.1.2.txt`。
 
 ## 文档
 

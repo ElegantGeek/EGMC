@@ -28,7 +28,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-CLI_VERSION = "1.0.1"
+CLI_VERSION = "1.0.2"
 
 ROOT_MARKERS = ("Cargo.toml", "android/egmc/build.gradle.kts", "skills/egmc/SKILL.md")
 DOC_FILES = (
@@ -196,6 +196,31 @@ def cmd_info(args):
     return 0
 
 
+def detect_java_major():
+    java_home = os.environ.get("JAVA_HOME")
+    java = None
+    if java_home:
+        cand = Path(java_home) / "bin/java"
+        if cand.is_file():
+            java = str(cand)
+    if java is None:
+        java = shutil.which("java")
+    if not java:
+        return None
+    try:
+        proc = subprocess.run([java, "-version"], capture_output=True, text=True, timeout=5)
+    except Exception:
+        return None
+    text = (proc.stderr or "") + (proc.stdout or "")
+    m = re.search(r'version\s+"(\d+)(?:\.(\d+))?', text)
+    if not m:
+        return None
+    major = int(m.group(1))
+    if major == 1 and m.group(2):
+        major = int(m.group(2))
+    return major
+
+
 def cmd_preflight(args):
     repo = find_repo(args.repo)
     if not repo:
@@ -268,8 +293,13 @@ def cmd_preflight(args):
     for tool in ("bash", "python3"):
         if not any((Path(p) / tool).exists() for p in os.environ.get("PATH", "").split(os.pathsep) if p):
             warnings.append(f"PATH 未找到 {tool}")
-    if not os.environ.get("JAVA_HOME") and not shutil.which("java"):
+    java_major = detect_java_major()
+    if java_major is None:
         warnings.append("未检测到 JAVA_HOME / java（仅 Android 构建需要）")
+    elif java_major < 17:
+        warnings.append(
+            f"当前 Java 版本 {java_major} < 17（Android Gradle 构建需 JDK 17+；请设置 JAVA_HOME 指向 JDK 17+）"
+        )
     if not any(os.environ.get(k) for k in ("ANDROID_HOME", "ANDROID_SDK_ROOT", "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT")) and not (repo / "android/local.properties").is_file():
         warnings.append("未检测到 ANDROID_HOME/ANDROID_SDK_ROOT/ANDROID_NDK_HOME 或 android/local.properties（仅 Android 构建需要）")
     if not shutil.which("cargo") and not (Path.home() / ".cargo/bin/cargo").exists():
@@ -355,13 +385,33 @@ def cmd_build_android(args):
 
 def find_probe_binary(repo):
     override = os.environ.get("EGMC_PROBE_BIN")
-    if override and Path(override).is_file():
-        return Path(override)
-    for rel in ("target/release/egmc-probe", "target/debug/egmc-probe"):
+    if override:
+        p = Path(override)
+        return p if p.is_file() else None
+    for rel in ("target/debug/egmc-probe", "target/release/egmc-probe"):
         p = repo / rel
         if p.is_file():
             return p
     return None
+
+
+def probe_is_stale(repo, probe):
+    try:
+        built = probe.stat().st_mtime
+    except OSError:
+        return True
+    inputs = [repo / "Cargo.toml", repo / "egmc-core/Cargo.toml", repo / "egmc-host/Cargo.toml"]
+    for sub in ("egmc-core/src", "egmc-host/src"):
+        d = repo / sub
+        if d.is_dir():
+            inputs.extend(x for x in d.rglob("*") if x.is_file())
+    for p in inputs:
+        try:
+            if p.stat().st_mtime > built:
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def cmd_probe(args):
@@ -370,18 +420,26 @@ def cmd_probe(args):
         return 2
     if args.args is not None and not args.call_tool:
         return fail("用法错误: --args 需要与 --call-tool 搭配使用", 2)
+    if os.environ.get("EGMC_PROBE_BIN") and find_probe_binary(repo) is None:
+        return fail(f"EGMC_PROBE_BIN 指向的文件不存在: {os.environ.get('EGMC_PROBE_BIN')}", 1)
     probe = find_probe_binary(repo)
-    if probe is None:
-        print("未找到 egmc-probe，正在构建（cargo build -p egmc-core --bin egmc-probe --offline）...", file=sys.stderr)
+    need_build = probe is None
+    if probe is not None and not os.environ.get("EGMC_PROBE_BIN") and probe_is_stale(repo, probe):
+        need_build = True
+        print("egmc-probe 早于 SDK 源码，正在重新构建...", file=sys.stderr)
+    if need_build:
+        if probe is None:
+            print("未找到 egmc-probe，正在构建（cargo build -p egmc-core --bin egmc-probe --offline）...", file=sys.stderr)
         rc = run_subprocess(
             repo,
             ["cargo", "build", "-p", "egmc-core", "--bin", "egmc-probe", "--offline"],
         )
         if rc != 0:
             return fail("构建 egmc-probe 失败", 1)
-        probe = find_probe_binary(repo)
-        if probe is None:
+        built = repo / "target/debug/egmc-probe"
+        if not built.is_file():
             return fail("构建后仍未找到 egmc-probe 二进制", 1)
+        probe = built
     cmd = [str(probe), args.url]
     if args.token is not None:
         cmd += ["--token", args.token]
@@ -430,7 +488,7 @@ def validate_header_value(name, value):
 def validate_url(raw):
     if not isinstance(raw, str) or not raw.strip():
         raise ValueError("url 不能为空")
-    if any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in raw) or "\\" in raw:
+    if any(ch.isspace() or ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F for ch in raw) or "\\" in raw:
         raise ValueError("url 不能包含空白、控制字符或反斜杠")
     from urllib.parse import urlsplit
 
@@ -439,9 +497,12 @@ def validate_url(raw):
         raise ValueError(f"url 仅支持 http:// 与 https://，实际 scheme={parts.scheme!r}")
     if not parts.hostname:
         raise ValueError("url 缺少主机名")
-    if parts.username is not None or parts.password is not None:
+    host_norm = parts.hostname.strip("[]").lower()
+    if host_norm in ("0.0.0.0", "::"):
+        raise ValueError("url 主机不允许监听通配符（0.0.0.0 / ::）；请使用具体可达地址（如 127.0.0.1 或 localhost）")
+    if parts.username or parts.password is not None:
         raise ValueError("url 不允许内嵌用户名/密码；请使用 bearerToken 或自定义请求头")
-    if parts.fragment:
+    if "#" in raw or parts.fragment:
         raise ValueError("url 不允许包含 #fragment")
     try:
         _ = parts.port
@@ -464,6 +525,13 @@ def validate_config_obj(obj):
     for key in obj:
         if key not in ALLOWED_CONFIG_KEYS:
             raise ValueError(f"配置 JSON 含未知字段: {key}（允许 url/bearerToken/headers/timeoutMs/maxResponseBytes）")
+    for camel, snake in (
+        ("bearerToken", "bearer_token"),
+        ("timeoutMs", "timeout_ms"),
+        ("maxResponseBytes", "max_response_bytes"),
+    ):
+        if camel in obj and snake in obj:
+            raise ValueError(f"配置 JSON 同时出现 {camel} 与 {snake}，请只保留一个")
     if "url" not in obj:
         raise ValueError("配置 JSON 缺少 url")
     url = validate_url(obj["url"])

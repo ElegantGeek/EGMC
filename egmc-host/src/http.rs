@@ -313,6 +313,36 @@ async fn read_error_snippet(mut body: Incoming, limit: usize) -> String {
     chars
 }
 
+fn ingest_sse_events(
+    events: Vec<crate::sse::SseEvent>,
+    expected_id: Option<i64>,
+    messages: &mut Vec<Value>,
+) -> Result<bool, HostError> {
+    for event in events {
+        let Some(payload) = event.data else { continue };
+        let trimmed = payload.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let value: Value = serde_json::from_str(trimmed)
+            .map_err(|e| HostError::parse(format!("SSE data 不是合法 JSON: {e}")))?;
+        if value.is_array() {
+            return Err(HostError::parse(
+                "不支持 JSON-RPC 批量数组响应（期望单个 JSON-RPC 对象）",
+            ));
+        }
+        let matched = match expected_id {
+            Some(id) => value.get("id").and_then(Value::as_i64) == Some(id),
+            None => false,
+        };
+        messages.push(value);
+        if matched {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 async fn read_sse_messages(
     mut body: Incoming,
     limit: usize,
@@ -321,7 +351,7 @@ async fn read_sse_messages(
     let mut parser = SseParser::new(limit);
     let mut messages: Vec<Value> = Vec::new();
     let mut total = 0usize;
-    'outer: loop {
+    loop {
         let frame = body.frame().await;
         match frame {
             None => break,
@@ -337,42 +367,13 @@ async fn read_sse_messages(
                     return Err(HostError::response_too_large(limit));
                 }
                 let events = parser.push(data)?;
-                for event in events {
-                    let Some(payload) = event.data else { continue };
-                    let trimmed = payload.trim();
-                    if trimmed.is_empty() {
-                        continue;
-                    }
-                    let value: Value = serde_json::from_str(trimmed)
-                        .map_err(|e| HostError::parse(format!("SSE data 不是合法 JSON: {e}")))?;
-                    let matches_expected = match expected_id {
-                        Some(id) => value.get("id").and_then(Value::as_i64) == Some(id),
-                        None => false,
-                    };
-                    messages.push(value);
-                    if matches_expected {
-                        break 'outer;
-                    }
+                // 命中期望响应后立即返回：不解析同连接后续残留字节（可能是未完成的下一条事件）
+                if ingest_sse_events(events, expected_id, &mut messages)? {
+                    return Ok(messages);
                 }
             }
         }
     }
-    for event in parser.finish()? {
-        let Some(payload) = event.data else { continue };
-        let trimmed = payload.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let value: Value = serde_json::from_str(trimmed)
-            .map_err(|e| HostError::parse(format!("SSE data 不是合法 JSON: {e}")))?;
-        let matches_expected = match expected_id {
-            Some(id) => value.get("id").and_then(Value::as_i64) == Some(id),
-            None => false,
-        };
-        messages.push(value);
-        if matches_expected {
-            break;
-        }
-    }
+    let _ = ingest_sse_events(parser.finish()?, expected_id, &mut messages)?;
     Ok(messages)
 }

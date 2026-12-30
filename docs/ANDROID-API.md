@@ -1,6 +1,6 @@
-# EGMC Android API（AAR 0.1.1）
+# EGMC Android API（AAR 0.1.2）
 
-> 坐标 `com.elegantgeek.egmc:egmc:0.1.1` · namespace `com.elegantgeek.egmc` · minSdk 24 / compileSdk 35 / JDK 17 · ABI `arm64-v8a` · AAR 已合并 `INTERNET` 权限 · 依赖 `kotlin-stdlib 2.4.20`（api）。
+> 坐标 `com.elegantgeek.egmc:egmc:0.1.2` · namespace `com.elegantgeek.egmc` · minSdk 24 / compileSdk 35 / JDK 17 · ABI `arm64-v8a` · AAR 已合并 `INTERNET` 权限 · 依赖 `kotlin-stdlib 2.4.20`（api）。
 
 ## 1. 引入
 
@@ -9,10 +9,10 @@
 maven { url = uri("<EGMC 仓库根>/android/maven") }
 
 // 模块依赖
-implementation("com.elegantgeek.egmc:egmc:0.1.1")
+implementation("com.elegantgeek.egmc:egmc:0.1.2")
 ```
 
-或直接使用 `libs/egmc-0.1.1.aar`（此时显式加 `kotlin-stdlib:2.4.20` 并保留 AAR 的 consumer ProGuard 规则 `proguard.txt`）。`consumer-rules.pro` 已随 AAR 下发：保留全部公共 API、模型类与 `EgmcNative` / native 方法名。
+或直接使用 `libs/egmc-0.1.2.aar`（此时显式加 `kotlin-stdlib:2.4.20` 并保留 AAR 的 consumer ProGuard 规则 `proguard.txt`）。`consumer-rules.pro` 已随 AAR 下发：保留全部公共 API、模型类与 `EgmcNative` / native 方法名。
 
 ## 1.1 网络权限与明文 HTTP
 
@@ -20,7 +20,7 @@ AAR 清单已合并 `INTERNET` 权限，SDK 不放开全局明文流量。Androi
 
 ## 2. 线程约束（必须遵守）
 
-`connect()` / `close()` 与全部网络方法都是**阻塞调用**，禁止在 Android 主线程调用（否则会抛出 `NetworkOnMainThreadException` 或阻塞 UI）。请在后台线程 / IO 协程中调用，结果切回主线程刷新 UI：
+`connect()` / `close()` 与全部网络方法都是**阻塞调用**，禁止在 Android 主线程调用（否则会抛出 `NetworkOnMainThreadException` 或阻塞 UI）。请在后台线程 / IO 协程中调用，结果切回主线程刷新 UI。同一实例的公共方法（含 `close()`）内部串行执行；只读属性 `isConnected` / `serverInfo` / `capabilities` / `sessionId` 不参与调用锁，不会被进行中的网络调用阻塞（与 `close()` 并发时安全返回 `false`/`null` 或旧值，不抛异常）：
 
 ```kotlin
 Thread {
@@ -53,7 +53,7 @@ class EgmcClient private constructor(...) : AutoCloseable {
     fun listResourceTemplates(): List<EgmcResourceTemplate>
     fun listPrompts(): List<EgmcPrompt>
     fun getPrompt(name: String, arguments: JSONObject? = null): EgmcPromptResult
-    fun complete(ref: JSONObject, argumentName: String, argumentValue: String): JSONObject
+    fun complete(ref: JSONObject, argumentName: String, argumentValue: String): JSONObject // argumentName 空白抛 invalid_argument
     fun ping()
     fun callRaw(method: String, params: JSONObject? = null): Any?   // 原始 JSON-RPC result
 }
@@ -149,4 +149,4 @@ cd android
 
 - JVM 单测（10 例）：`EgmcModelsTest`（6）、`EgmcClientBuilderTest`（3）、`JvmSmokeTest`（1，真实 `libegmc_jni.so` + 测试内置 Raw HTTP MCP 服务端全链路，记录 `[smoke] PASS`）。
 - `JvmSmokeTest` 需要 `target/debug/libegmc_jni.so` 已构建（`build-rust.sh` 第 1 步）；`java.library.path` 已在 `build.gradle.kts` 配置。
-- 本地 maven 输出：`android/maven/com/elegantgeek/egmc/egmc/0.1.1/`（AAR、POM、md5/sha1/sha256/sha512）+ `maven-metadata.xml`。
+- 本地 maven 输出：`android/maven/com/elegantgeek/egmc/egmc/0.1.2/`（AAR、POM、md5/sha1/sha256/sha512）+ `maven-metadata.xml`。

@@ -3,16 +3,17 @@
 //! Desktop / Rust only (Android AAR 仅提供 Streamable HTTP)。不内置重试与重连；
 //! 进程退出、超长行、超限响应都返回明确错误。
 
+use std::fmt;
 use std::process::Stdio;
 
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 use crate::HostError;
 
 /// Configuration for spawning the MCP server process.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct HostStdioConfig {
     pub command: String,
     pub args: Vec<String>,
@@ -20,10 +21,27 @@ pub struct HostStdioConfig {
     pub max_response_bytes: usize,
 }
 
+impl fmt::Debug for HostStdioConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HostStdioConfig")
+            .field("command", &self.command)
+            .field("args_count", &self.args.len())
+            .field(
+                "env_keys",
+                &self.env.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(),
+            )
+            .field("max_response_bytes", &self.max_response_bytes)
+            .finish()
+    }
+}
+
 struct Inner {
     child: Child,
     stdin: Option<ChildStdin>,
     stdout: BufReader<ChildStdout>,
+    /// Bytes already read from stdout but not yet consumed as a complete line.
+    /// Kept across calls so a timed-out read never loses partial output.
+    pending: Vec<u8>,
 }
 
 pub struct StdioTransport {
@@ -60,14 +78,14 @@ impl StdioTransport {
             .take()
             .ok_or_else(|| HostError::transport("无法获取子进程 stderr"))?;
 
-        // Drain stderr so the child never blocks writing logs; discard content to avoid
-        // leaking credentials the server might echo.
+        // Drain stderr with a fixed buffer so the child never blocks writing logs and a
+        // single huge stderr line cannot cause unbounded allocation; discard content to
+        // avoid leaking credentials the server might echo.
         tokio::spawn(async move {
-            let mut reader = BufReader::new(stderr);
-            let mut line = String::new();
+            let mut stderr = stderr;
+            let mut buf = [0u8; 4096];
             loop {
-                line.clear();
-                match reader.read_line(&mut line).await {
+                match stderr.read(&mut buf).await {
                     Ok(0) | Err(_) => break,
                     Ok(_) => {}
                 }
@@ -79,6 +97,7 @@ impl StdioTransport {
                 child,
                 stdin: Some(stdin),
                 stdout: BufReader::new(stdout),
+                pending: Vec::new(),
             }),
             max_response_bytes: config.max_response_bytes,
         })
@@ -98,6 +117,7 @@ impl StdioTransport {
             child,
             stdin,
             stdout,
+            pending,
         } = &mut *guard;
 
         let stdin = stdin
@@ -124,7 +144,7 @@ impl StdioTransport {
         let mut total = 0usize;
         loop {
             let remaining = self.max_response_bytes.saturating_sub(total);
-            let Some(buf) = read_line_limited(stdout, remaining).await? else {
+            let Some(buf) = read_line_limited(stdout, pending, remaining).await? else {
                 let status = child.try_wait().ok().flatten();
                 let detail = match status {
                     Some(s) => format!("退出状态 {s}"),
@@ -164,44 +184,45 @@ impl StdioTransport {
 }
 
 /// Read one `\n`-terminated line without ever buffering more than `limit + chunk` bytes.
+///
+/// Complete lines left in `pending` are returned before touching the reader; partial bytes
+/// stay in `pending` across future cancellations (e.g. request timeout), so bytes are never
+/// lost from the stream.
 async fn read_line_limited(
     reader: &mut BufReader<ChildStdout>,
+    pending: &mut Vec<u8>,
     limit: usize,
 ) -> Result<Option<Vec<u8>>, HostError> {
-    let mut out = Vec::new();
     loop {
-        let (chunk_len, newline_pos) = {
+        if let Some(pos) = pending.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = pending.drain(..=pos).collect();
+            if line.len() > limit {
+                return Err(HostError::response_too_large(limit));
+            }
+            return Ok(Some(line));
+        }
+        if pending.len() > limit {
+            return Err(HostError::response_too_large(limit));
+        }
+        let (chunk_len, eof) = {
             let available = reader
                 .fill_buf()
                 .await
                 .map_err(|e| HostError::transport(format!("读取 stdio 进程输出失败: {e}")))?;
             if available.is_empty() {
-                return if out.is_empty() {
-                    Ok(None)
-                } else {
-                    Ok(Some(out))
-                };
-            }
-            match available.iter().position(|&b| b == b'\n') {
-                Some(pos) => {
-                    out.extend_from_slice(&available[..=pos]);
-                    (pos + 1, Some(pos))
-                }
-                None => {
-                    out.extend_from_slice(available);
-                    (available.len(), None)
-                }
+                (0usize, true)
+            } else {
+                pending.extend_from_slice(available);
+                (available.len(), false)
             }
         };
+        if eof {
+            return if pending.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(std::mem::take(pending)))
+            };
+        }
         reader.consume(chunk_len);
-        if newline_pos.is_some() {
-            if out.len() > limit {
-                return Err(HostError::response_too_large(limit));
-            }
-            return Ok(Some(out));
-        }
-        if out.len() > limit {
-            return Err(HostError::response_too_large(limit));
-        }
     }
 }

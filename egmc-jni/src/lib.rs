@@ -25,7 +25,7 @@ static LIVE: LazyLock<Mutex<HashMap<jlong, Arc<Instance>>>> =
 
 struct InstanceInner {
     config: Option<EgmcClientConfig>,
-    client: Option<EgmcClient>,
+    client: Option<Arc<EgmcClient>>,
 }
 
 struct Instance {
@@ -95,13 +95,18 @@ fn lock_inner<'a>(
 
 fn with_client<F>(inst: &Arc<Instance>, f: F) -> Result<Value, EgmcError>
 where
-    F: FnOnce(&EgmcClient, &tokio::runtime::Runtime) -> Result<Value, EgmcError>,
+    F: FnOnce(Arc<EgmcClient>, &tokio::runtime::Runtime) -> Result<Value, EgmcError>,
 {
-    let inner = lock_inner(inst)?;
-    let client = inner
-        .client
-        .as_ref()
-        .ok_or_else(|| EgmcError::not_connected("客户端尚未 connect（或已 close）"))?;
+    // Clone the client handle under the lock, then release it before any blocking network call
+    // so read-only getters are never blocked behind an in-flight request.
+    let client = {
+        let inner = lock_inner(inst)?;
+        inner
+            .client
+            .as_ref()
+            .cloned()
+            .ok_or_else(|| EgmcError::not_connected("客户端尚未 connect（或已 close）"))?
+    };
     f(client, &inst.runtime)
 }
 
@@ -166,18 +171,26 @@ pub extern "system" fn Java_com_elegantgeek_egmc_EgmcNative_nativeConnect(
     handle: jlong,
 ) -> jstring {
     let text = with_handle(handle, |inst| {
-        let mut inner = lock_inner(inst)?;
-        if let Some(client) = inner.client.as_ref()
-            && client.is_connected()
-        {
-            return Ok(Value::Null); // idempotent
-        }
-        let config = inner
-            .config
-            .clone()
-            .ok_or_else(|| EgmcError::internal("实例缺少配置"))?;
+        let config = {
+            let inner = lock_inner(inst)?;
+            if let Some(client) = inner.client.as_ref()
+                && client.is_connected()
+            {
+                return Ok(Value::Null); // idempotent
+            }
+            inner
+                .config
+                .clone()
+                .ok_or_else(|| EgmcError::internal("实例缺少配置"))?
+        };
         let client = inst.runtime.block_on(EgmcClient::connect(config))?;
-        inner.client = Some(client);
+        let mut inner = lock_inner(inst)?;
+        if inner.client.is_some() {
+            drop(inner);
+            let _ = inst.runtime.block_on(client.close());
+            return Ok(Value::Null);
+        }
+        inner.client = Some(Arc::new(client));
         Ok(Value::Null)
     });
     jstring_or_null(&mut env, &text)
@@ -190,8 +203,11 @@ pub extern "system" fn Java_com_elegantgeek_egmc_EgmcNative_nativeClose(
     handle: jlong,
 ) -> jstring {
     let text = with_handle(handle, |inst| {
-        let mut inner = lock_inner(inst)?;
-        let Some(client) = inner.client.take() else {
+        let client = {
+            let mut inner = lock_inner(inst)?;
+            inner.client.take()
+        };
+        let Some(client) = client else {
             return Ok(Value::Null);
         };
         let result = inst.runtime.block_on(client.close());
@@ -258,7 +274,7 @@ macro_rules! simple_string_getter {
 
 simple_string_getter!(
     Java_com_elegantgeek_egmc_EgmcNative_nativeServerInfo,
-    |inst| { with_client(inst, |client, _rt| Ok(server_info_json(client))) }
+    |inst| { with_client(inst, |client, _rt| Ok(server_info_json(&client))) }
 );
 
 simple_string_getter!(
@@ -353,13 +369,10 @@ pub extern "system" fn Java_com_elegantgeek_egmc_EgmcNative_nativeCallTool(
             }
         };
         let inst = inst_from_handle(handle).map_err(|m| EgmcError::new("internal", m))?;
-        let inner = lock_inner(&inst)?;
-        let client = inner
-            .client
-            .as_ref()
-            .ok_or_else(|| EgmcError::not_connected("客户端尚未 connect（或已 close）"))?;
-        let result = inst.runtime.block_on(client.call_tool(&name, args))?;
-        Ok(result.raw)
+        with_client(&inst, move |client, rt| {
+            let result = rt.block_on(client.call_tool(&name, args))?;
+            Ok(result.raw)
+        })
     }));
     let text = match outcome {
         Ok(Ok(v)) => ok_envelope(v),

@@ -1,6 +1,6 @@
 # EGMC 传输层说明（TRANSPORT）
 
-> 适用于 `egmc-host` 0.1.1（Streamable HTTP / SSE / stdio）。
+> 适用于 `egmc-host` 0.1.2（Streamable HTTP / SSE / stdio）。
 
 ## 1. Streamable HTTP
 
@@ -39,7 +39,7 @@ HTTP 状态提示：
 ### 1.3 SSE 解析细则
 
 - 支持 `\n`、`\r\n`、`\r` 行结束，兼容分块边界（CRLF 被 chunk 拆开）。
-- `data:` 多行拼接为一条事件 data（`\n` 分隔）；事件 data 必须是合法 JSON，否则 `parse` 错误。
+- `data:` 多行拼接为一条事件 data（`\n` 分隔）；事件 data 必须是合法 JSON 且为单个 JSON-RPC 对象（批量数组返回 `parse` 错误）。
 - SSE 中出现非响应消息（例如 `notifications/message`、服务端请求）时跳过；只匹配与当前请求 `id` 相等的响应。
 - EOF 时冲刷尾事件（无结尾空行也能解析）。
 - 限制：累计读取字节与单事件数据大小均不得超过 `maxResponseBytes`，超限 `response_too_large`；单行长度同样受限。
@@ -54,6 +54,7 @@ HTTP 状态提示：
 
 - 通过 `EgmcStdioConfig` 显式配置 `command`、`args`、`env`；子进程 `stdin/stdout` 管道，`stderr` 后台丢弃（避免阻塞子进程并防止日志泄露）。
 - 消息：每行一个 JSON-RPC 2.0 对象（`\n` 结尾）；请求等待与 `id` 匹配的响应，通知只写入不等待。
+- 超时取消时已读半行保留在 pending 缓冲，下一次请求继续读取，流不错位；`stderr` 以固定 4 KiB 缓冲后台排水（不随行无界分配、不打印内容）。
 - 无会话头；收到的非匹配消息（通知等）忽略；子进程 EOF / 退出 / 非法 JSON 行 / 超限均返回明确错误（`transport` / `parse` / `response_too_large`）。
 - `close()` 关闭 stdin、kill 并回收子进程。
 - 初版 Android AAR 不暴露 stdio。

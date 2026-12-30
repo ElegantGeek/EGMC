@@ -32,6 +32,8 @@ class EgmcClientBuilderTest {
     fun invalidConfigIsRejectedWithConfigCode() {
         val cases = listOf<EgmcClient.Builder.() -> Unit>(
             { url = "ftp://127.0.0.1/mcp" },
+            { url = "http://0.0.0.0:8080/mcp" },
+            { url = "http://a b/mcp" },
             { url = "" },
             { bearerToken = "" },
             { bearerToken = "bad token" },

@@ -140,6 +140,17 @@ impl EgmcClientConfig {
                 }
             }
         }
+        for (camel, snake) in [
+            ("bearerToken", "bearer_token"),
+            ("timeoutMs", "timeout_ms"),
+            ("maxResponseBytes", "max_response_bytes"),
+        ] {
+            if obj.contains_key(camel) && obj.contains_key(snake) {
+                return Err(EgmcError::config(format!(
+                    "配置 JSON 同时出现 {camel} 与 {snake}，请只保留一个"
+                )));
+            }
+        }
         let url = obj
             .get("url")
             .ok_or_else(|| EgmcError::config("配置 JSON 缺少 url"))?
@@ -211,9 +222,14 @@ impl EgmcClientConfig {
         })
     }
 
+    /// Host transport config. `url` is normalized (lowercase scheme/host, IDNA punycode,
+    /// percent-encoded path) so the HTTP URI layer always receives an ASCII URI.
     pub fn to_host_config(&self) -> HostHttpConfig {
+        let url = Url::parse(&self.url)
+            .map(|u| u.to_string())
+            .unwrap_or_else(|_| self.url.clone());
         HostHttpConfig {
-            url: self.url.clone(),
+            url,
             bearer_token: self.bearer_token.clone(),
             headers: self.headers.clone(),
             max_response_bytes: self.max_response_bytes,
@@ -222,13 +238,28 @@ impl EgmcClientConfig {
 }
 
 /// stdio 传输配置（Rust / 桌面；Android AAR 仅 HTTP）。
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct EgmcStdioConfig {
     pub command: String,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub timeout_ms: u64,
     pub max_response_bytes: usize,
+}
+
+impl fmt::Debug for EgmcStdioConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EgmcStdioConfig")
+            .field("command", &self.command)
+            .field("args_count", &self.args.len())
+            .field(
+                "env_keys",
+                &self.env.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(),
+            )
+            .field("timeout_ms", &self.timeout_ms)
+            .field("max_response_bytes", &self.max_response_bytes)
+            .finish()
+    }
 }
 
 impl EgmcStdioConfig {
@@ -293,6 +324,9 @@ fn validate_url(raw: &str) -> Result<(), EgmcError> {
     if raw.trim().is_empty() {
         return Err(EgmcError::config("url 不能为空"));
     }
+    if raw.chars().any(|c| c.is_whitespace() || c.is_control()) || raw.contains('\\') {
+        return Err(EgmcError::config("url 不能包含空白、控制字符或反斜杠"));
+    }
     let parsed =
         Url::parse(raw).map_err(|e| EgmcError::config(format!("url 不是合法 URL: {e}")))?;
     match parsed.scheme() {
@@ -303,8 +337,17 @@ fn validate_url(raw: &str) -> Result<(), EgmcError> {
             )));
         }
     }
-    if parsed.host_str().unwrap_or("").is_empty() {
+    let host = parsed.host_str().unwrap_or("");
+    if host.is_empty() {
         return Err(EgmcError::config("url 缺少主机名"));
+    }
+    let host_normalized = host
+        .trim_matches(|c| c == '[' || c == ']')
+        .to_ascii_lowercase();
+    if host_normalized == "0.0.0.0" || host_normalized == "::" {
+        return Err(EgmcError::config(
+            "url 主机不允许监听通配符（0.0.0.0 / ::）；请使用具体可达地址（如 127.0.0.1 或 localhost）",
+        ));
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err(EgmcError::config(

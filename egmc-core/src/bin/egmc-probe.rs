@@ -153,29 +153,41 @@ async fn run(
 ) -> Result<Value, egmc_core::EgmcError> {
     let url_display = config.url.clone();
     let client = EgmcClient::connect(config).await?;
-    let server_info = client.server_info();
-    let capabilities = client.capabilities();
-    let protocol_version = client.protocol_version();
-    let has_session_id = client.session_id().is_some();
+    let outcome = async {
+        let server_info = client.server_info();
+        let capabilities = client.capabilities();
+        let protocol_version = client.protocol_version();
+        let has_session_id = client.session_id().is_some();
 
-    let tools_raw: Vec<Value> = client
-        .list_tools()
-        .await?
-        .into_iter()
-        .map(|t| t.raw)
-        .collect();
+        let tools_raw: Vec<Value> = client
+            .list_tools()
+            .await?
+            .into_iter()
+            .map(|t| t.raw)
+            .collect();
 
-    let tool_result = match call_tool {
-        Some(name) => {
-            let result = client
-                .call_tool(&name, tool_args.unwrap_or_else(|| json!({})))
-                .await?;
-            Some(result.raw)
-        }
-        None => None,
-    };
-
+        let tool_result = match call_tool {
+            Some(name) => {
+                let result = client
+                    .call_tool(&name, tool_args.unwrap_or_else(|| json!({})))
+                    .await?;
+                Some(result.raw)
+            }
+            None => None,
+        };
+        Ok::<_, egmc_core::EgmcError>((
+            has_session_id,
+            protocol_version,
+            server_info,
+            capabilities,
+            tools_raw,
+            tool_result,
+        ))
+    }
+    .await;
     let close_result = client.close().await;
+    let (has_session_id, protocol_version, server_info, capabilities, tools_raw, tool_result) =
+        outcome?;
     let mut out = json!({
         "ok": true,
         "url": url_display,

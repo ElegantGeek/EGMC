@@ -1,6 +1,6 @@
 # EGMC 规格说明（SPEC）
 
-> 版本：SDK 0.1.1 · skill V1.0.1 · CLI 1.0.1 · 日期：2026-12-30
+> 版本：SDK 0.1.2 · skill V1.0.2 · CLI 1.0.2 · 日期：2026-12-30
 
 ## 1. 定位与边界
 
@@ -24,14 +24,14 @@ EGMC SDK（本体：egmc-core / egmc-host / egmc-jni / Android AAR）
 | 项 | 值 |
 | --- | --- |
 | 项目 / 品牌 | EGMC（Elegant Geek MCP Client） |
-| Android SDK 坐标 | `com.elegantgeek.egmc:egmc:0.1.1` |
-| AAR 文件名 | `EGMC-0.1.1.aar` |
+| Android SDK 坐标 | `com.elegantgeek.egmc:egmc:0.1.2` |
+| AAR 文件名 | `EGMC-0.1.2.aar` |
 | Rust crate | `egmc-core`、`egmc-host`、`egmc-jni` |
-| skill 名称 / 版本 | `egmc` / `V1.0.1` |
-| CLI | EGMC CLI 1.0.1（命令 `egmc`） |
+| skill 名称 / 版本 | `egmc` / `V1.0.2` |
+| CLI | EGMC CLI 1.0.2（命令 `egmc`） |
 | 源码目录 | `EGMC/` |
 
-版本口径：SDK 与 AAR 同版本（0.1.1）；skill 版本独立（1.0.1）；CLI 跟随 skill 版本（1.0.1）；`egmc info --json` 与 `preflight` 核对一致。
+版本口径：SDK 与 AAR 同版本（0.1.2）；skill 版本独立（1.0.2）；CLI 跟随 skill 版本（1.0.2）；`egmc info --json` 与 `preflight` 核对一致。
 
 ## 3. 能力范围
 
@@ -88,7 +88,8 @@ EGMC SDK（本体：egmc-core / egmc-host / egmc-jni / Android AAR）
 
 ## 5. 安全与限制
 
-- URL 仅允许 `http://` / `https://`，必须含主机名；禁止内嵌用户名/密码；禁止 `#fragment`；不做 DNS 自动发现。
+- URL 仅允许 `http://` / `https://`，必须含主机名；禁止内嵌用户名/密码、`#fragment`、空白/控制字符/反斜杠；禁止监听通配符主机 `0.0.0.0` / `::`（不是客户端可达端点，请用具体地址如 `127.0.0.1` / `localhost`）；传输层按 URL 规范规范化（IDN → punycode）；不做 DNS 自动发现。
+- JSON 配置同字段的 camelCase 与 snake_case 别名不得同时出现（`code=config`）。
 - 自定义请求头：合法 HTTP token 名称、可见 ASCII/tab 值；禁止覆盖协议保留头（`Content-Type`、`Accept`、`Authorization`、`Mcp-Session-Id`、`Mcp-Protocol-Version`、`Host`、`Content-Length`、`Transfer-Encoding`、`Connection`、`Proxy-Authorization`）；禁止重复。
 - token：非空、仅可见 ASCII（0x21..=0x7E，禁止空白/控制字符/非 ASCII）；只经 `Authorization: Bearer` 发送。
 - 响应上限：默认 4 MiB（`maxResponseBytes`，1..=256 MiB），JSON 整包 / SSE 累计字节 / 单事件均受限。
@@ -101,7 +102,7 @@ EGMC SDK（本体：egmc-core / egmc-host / egmc-jni / Android AAR）
 
 ```text
 EGMC/
-├── egmc-core/ egmc-host/ egmc-jni/    # Rust workspace（0.1.1）
+├── egmc-core/ egmc-host/ egmc-jni/    # Rust workspace（0.1.2）
 ├── android/egmc/                      # Kotlin AAR 模块（minSdk 24 / compileSdk 35 / JDK 17 / arm64-v8a）
 ├── docs/                              # SPEC / CORE-API / ANDROID-API / TRANSPORT
 ├── skills/egmc/                       # SKILL.md + egmc.py（零依赖 CLI）
@@ -122,9 +123,9 @@ EGMC/
 
 ## 7. 测试与验收
 
-- Rust：`egmc-host` SSE 解析单测 6 例；`egmc-core` 集成测试 14 例（HTTP 全流程、JSON/SSE、分页、HTTP 状态映射 401/403/404/406/503、超时、响应超限、连接拒绝、配置校验与脱敏、资源/提示/补全/raw 调用、close 404/405/500 语义）+ stdio 4 例（往返、超长行超限、进程退出、非法配置）；共 24 例 + 1 条 doctest。
-- Android：JVM 单测 10 例（模型解析 6、Builder 校验 3（含非 ASCII token 拒绝）、真实 JNI 冒烟 1：initialize → notifications/initialized → tools/list（分页 + SSE）→ tools/call（成功/isError/JSON-RPC error/未知工具）→ resources / prompts / completion / ping / callRaw → 401 → close + closed 错误 + 请求头契约）。
-- 互操作：与 EGM 0.8.0 真实 MCP Server（Rust）完成 initialize → tools/list → tools/call 验证（开发环境实测记录见 CHANGELOG）。
+- Rust：`egmc-host` SSE 解析单测 6 例；`egmc-core` 集成测试 19 例（HTTP 全流程、JSON/SSE、SSE 命中提前返回与批量数组拒绝、显式 `error:null`、分页、HTTP 状态映射 401/403/404/406/413/415/429/503、超时、响应超限、连接拒绝、初始化失败清理、配置校验与脱敏、URL 规范化、资源/提示/补全/raw 调用、close 404/405/500 语义）+ stdio 5 例（往返、超长行超限、进程退出、超时半行保留、非法配置）；共 30 例 + 1 条 doctest。
+- Android：JVM 单测 10 例（模型解析 6、Builder 校验 3（含非 ASCII token 拒绝、`0.0.0.0` 与空白 URL 拒绝）、真实 JNI 冒烟 1：initialize → notifications/initialized → tools/list（分页 + SSE）→ tools/call（成功/isError/JSON-RPC error/未知工具）→ resources / prompts / completion（含错误 phase 与空参数校验）→ ping / callRaw → 401 → 慢请求期间 getter 非阻塞 → close + closed 错误 + 请求头契约）。
+- 互操作：与 EGM 0.10.1 真实 MCP Server（Rust）完成 initialize → tools/list → tools/call 验证（开发环境实测记录见 CHANGELOG）。
 - `scripts/verify.sh`：版本/文档/双副本/产物/AAR 字节码/JNI 符号/摘要检查。
 
 验收清单：
@@ -140,7 +141,7 @@ EGMC/
 - [x] `egmc` CLI 可独立执行 info/preflight/verify/probe/validate-config
 - [x] `verify.sh` FAIL=0，dist 五件校验通过
 
-## 8. 待确认项的初版决策（0.1.1）
+## 8. 待确认项的初版决策（0.1.2）
 
 | 待确认项 | 初版决策 |
 | --- | --- |
@@ -148,4 +149,4 @@ EGMC/
 | 是否支持 OAuth / 动态 token 刷新 | 仅 Bearer / 自定义 headers，不内置 OAuth |
 | 是否内置自动重连/重试 | 不内置，返回明确错误由宿主决定 |
 | CLI `probe` 实现方式 | 复用 Rust 探针二进制 `egmc-probe`（与 SDK 同一套协议实现） |
-| 项目仓库与发布节奏 | 独立 GitHub 仓库 `ElegantGeek/EGMC`，首发 v0.1.0（当前 v0.1.1） |
+| 项目仓库与发布节奏 | 独立 GitHub 仓库 `ElegantGeek/EGMC`，首发 v0.1.0（当前 v0.1.2） |

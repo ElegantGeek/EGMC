@@ -65,7 +65,10 @@ impl EgmcClient {
             closed: AtomicBool::new(false),
             timeout_ms: config.timeout_ms,
         };
-        client.initialize().await?;
+        if let Err(err) = client.initialize().await {
+            let _ = client.close().await;
+            return Err(err);
+        }
         Ok(client)
     }
 
@@ -88,7 +91,10 @@ impl EgmcClient {
             closed: AtomicBool::new(false),
             timeout_ms: config.timeout_ms,
         };
-        client.initialize().await?;
+        if let Err(err) = client.initialize().await {
+            let _ = client.close().await;
+            return Err(err);
+        }
         Ok(client)
     }
 
@@ -157,7 +163,7 @@ impl EgmcClient {
 
     /// Close the session: for HTTP sends best-effort `DELETE` with `Mcp-Session-Id`
     /// (2xx / 404 / 405 are treated as closed); for stdio terminates the child process.
-    pub async fn close(self) -> Result<(), EgmcError> {
+    pub async fn close(&self) -> Result<(), EgmcError> {
         if self.closed.swap(true, Ordering::SeqCst) {
             return Ok(());
         }
@@ -504,7 +510,7 @@ impl EgmcClient {
             if msg_obj.get("id").and_then(Value::as_i64) != Some(id) {
                 continue; // notifications or unrelated messages
             }
-            if let Some(err) = msg_obj.get("error") {
+            if let Some(err) = msg_obj.get("error").filter(|e| !e.is_null()) {
                 let code = err.get("code").and_then(Value::as_i64).unwrap_or(-32603);
                 let message_text = err
                     .get("message")

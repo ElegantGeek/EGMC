@@ -1,6 +1,6 @@
 # EGMC Android SDK（`:egmc`）
 
-> 坐标 `com.elegantgeek.egmc:egmc:0.1.1` · Kotlin AAR 门面 · minSdk 24 / compileSdk 35 / JDK 17 · ABI `arm64-v8a` · 已合并 `INTERNET` 权限。
+> 坐标 `com.elegantgeek.egmc:egmc:0.1.2` · Kotlin AAR 门面 · minSdk 24 / compileSdk 35 / JDK 17 · ABI `arm64-v8a` · 已合并 `INTERNET` 权限。
 
 ## 集成
 
@@ -8,7 +8,7 @@
 
 ```kotlin
 maven { url = uri("<EGMC>/android/maven") }
-implementation("com.elegantgeek.egmc:egmc:0.1.1")
+implementation("com.elegantgeek.egmc:egmc:0.1.2")
 ```
 
 - 依赖：`kotlin-stdlib:2.4.20`（api）；`consumer-rules.pro` 随 AAR `proguard.txt` 下发（保留公共 API、模型、`EgmcNative` 与 native 方法名）。

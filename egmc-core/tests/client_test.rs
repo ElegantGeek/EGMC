@@ -27,6 +27,10 @@ struct MockState {
     force_status: Mutex<Option<u16>>,
     delay_ms: AtomicU64,
     sse_mode: AtomicBool,
+    sse_trailing_partial: AtomicBool,
+    sse_batch_array: AtomicBool,
+    fail_initialized: AtomicBool,
+    null_error_on_ping: AtomicBool,
     delete_status: AtomicU16,
     big_list: AtomicBool,
 }
@@ -57,6 +61,10 @@ async fn spawn_mock(require_token: Option<&str>) -> (String, Arc<MockState>) {
         force_status: Mutex::new(None),
         delay_ms: AtomicU64::new(0),
         sse_mode: AtomicBool::new(false),
+        sse_trailing_partial: AtomicBool::new(false),
+        sse_batch_array: AtomicBool::new(false),
+        fail_initialized: AtomicBool::new(false),
+        null_error_on_ping: AtomicBool::new(false),
         delete_status: AtomicU16::new(200),
         big_list: AtomicBool::new(false),
     });
@@ -159,6 +167,13 @@ async fn handle_post(
     }
 
     if method == "notifications/initialized" {
+        if state.fail_initialized.load(Ordering::SeqCst) {
+            return json_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &json!({"error": "initialized failed"}),
+                &[],
+            );
+        }
         return Response::builder()
             .status(StatusCode::ACCEPTED)
             .body(Body::empty())
@@ -272,17 +287,33 @@ async fn handle_post(
         ),
     };
 
-    let response_obj = match (result, error) {
+    let mut response_obj = match (result, error) {
         (Some(r), _) => json!({"jsonrpc": "2.0", "id": id, "result": r}),
         (None, Some(e)) => json!({"jsonrpc": "2.0", "id": id, "error": e}),
         _ => json!({"jsonrpc": "2.0", "id": id, "result": {}}),
     };
+    if method == "ping" && state.null_error_on_ping.load(Ordering::SeqCst) {
+        response_obj["error"] = Value::Null;
+    }
 
     if state.sse_mode.load(Ordering::SeqCst) {
+        if state.sse_batch_array.load(Ordering::SeqCst) {
+            let body = format!(
+                "event: message\ndata: {}\n\n",
+                json!([{"jsonrpc": "2.0", "id": id, "result": {}}])
+            );
+            return sse_response(body);
+        }
+        let trailing = if state.sse_trailing_partial.load(Ordering::SeqCst) {
+            "data: {not-json"
+        } else {
+            ""
+        };
         let body = format!(
-            "event: message\ndata:\n\nevent: message\ndata: {}\n\nevent: message\ndata: {}\n\n",
+            "event: message\ndata:\n\nevent: message\ndata: {}\n\nevent: message\ndata: {}\n\n{}",
             json!({"jsonrpc": "2.0", "method": "notifications/message", "params": {}}),
-            response_obj
+            response_obj,
+            trailing
         );
         return sse_response(body);
     }
@@ -422,6 +453,57 @@ async fn sse_response_aggregation_skips_priming_and_notifications() {
 }
 
 #[tokio::test]
+async fn sse_stops_at_matched_response_without_parsing_trailing_partial_data() {
+    let (url, state) = spawn_mock(Some("test-token")).await;
+    let client = connect(&url, &state).await;
+    state.sse_mode.store(true, Ordering::SeqCst);
+    state.sse_trailing_partial.store(true, Ordering::SeqCst);
+    let tools = client.list_tools().await.unwrap();
+    assert_eq!(tools.len(), 2);
+    client.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn sse_batch_array_payload_is_rejected_as_parse() {
+    let (url, state) = spawn_mock(Some("test-token")).await;
+    let client = connect(&url, &state).await;
+    state.sse_mode.store(true, Ordering::SeqCst);
+    state.sse_batch_array.store(true, Ordering::SeqCst);
+    let err = client.ping().await.unwrap_err();
+    assert_eq!(err.code(), "parse");
+    assert_eq!(err.phase(), Some("ping"));
+    client.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn response_with_explicit_null_error_is_treated_as_success() {
+    let (url, state) = spawn_mock(Some("test-token")).await;
+    let client = connect(&url, &state).await;
+    state.null_error_on_ping.store(true, Ordering::SeqCst);
+    client.ping().await.unwrap();
+    client.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn connect_failure_after_initialize_cleans_up_session() {
+    let (url, state) = spawn_mock(Some("test-token")).await;
+    state.fail_initialized.store(true, Ordering::SeqCst);
+    let cfg = EgmcClientConfig::new(&url).with_bearer_token("test-token");
+    let err = EgmcClient::connect(cfg).await.unwrap_err();
+    assert_eq!(err.code(), "http");
+    assert_eq!(err.http_status(), Some(500));
+    assert_eq!(err.phase(), Some("initialized"));
+    let reqs = state.requests.lock().unwrap().clone();
+    assert_eq!(
+        reqs.iter().filter(|r| r.body.is_null()).count(),
+        1,
+        "失败的 connect 应对已创建会话尽力发送一次 DELETE"
+    );
+    assert!(reqs.iter().any(|r| r.body["method"] == "initialize"));
+    assert!(!reqs.iter().any(|r| r.body["method"] == "tools/list"));
+}
+
+#[tokio::test]
 async fn call_tool_shapes_and_invalid_arguments() {
     let (url, state) = spawn_mock(Some("test-token")).await;
     let client = connect(&url, &state).await;
@@ -548,7 +630,7 @@ async fn timeout_maps_to_timeout_error() {
 
 #[tokio::test]
 async fn http_status_codes_map_to_http_errors() {
-    for status in [401u16, 403, 404, 406, 503] {
+    for status in [401u16, 403, 404, 406, 413, 415, 429, 503] {
         let (url, state) = spawn_mock(Some("test-token")).await;
         *state.force_status.lock().unwrap() = Some(status);
         let err =
@@ -614,6 +696,10 @@ async fn config_errors_fail_before_network() {
         EgmcClientConfig::new("ftp://127.0.0.1/mcp"),
         EgmcClientConfig::new("http://user:pass@127.0.0.1/mcp"),
         EgmcClientConfig::new("http://127.0.0.1/mcp#frag"),
+        EgmcClientConfig::new("http://a b/mcp"),
+        EgmcClientConfig::new("http://a\\b/mcp"),
+        EgmcClientConfig::new("http://0.0.0.0:8080/mcp"),
+        EgmcClientConfig::new("http://[::]/mcp"),
         EgmcClientConfig::new("http://127.0.0.1/mcp").with_bearer_token(""),
         EgmcClientConfig::new("http://127.0.0.1/mcp").with_bearer_token("a b"),
         EgmcClientConfig::new("http://127.0.0.1/mcp").with_bearer_token("a\nb"),
@@ -649,6 +735,15 @@ async fn config_parse_json_and_redaction() {
     assert!(!red.contains("tok-123"));
     assert!(!red.contains("\"v\""));
 
+    assert!(
+        EgmcClientConfig::new("https://example.com/mcp")
+            .validate()
+            .is_ok()
+    );
+    let err = EgmcClientConfig::new("http://0.0.0.0/mcp")
+        .validate()
+        .unwrap_err();
+    assert!(err.message().contains("0.0.0.0"));
     let err = EgmcClientConfig::from_json_str(r#"{"url":"http://a/mcp","bogus":1}"#).unwrap_err();
     assert_eq!(err.code(), "config");
     let err = EgmcClientConfig::from_json_str(r#"{"url":"http://a/mcp","headers":{"X-A":1}}"#)
@@ -660,4 +755,16 @@ async fn config_parse_json_and_redaction() {
     .unwrap();
     assert_eq!(alias.timeout_ms, 100);
     assert_eq!(alias.max_response_bytes, 512);
+}
+
+#[test]
+fn stdio_config_debug_redacts_args_and_env_values() {
+    let cfg = egmc_core::EgmcStdioConfig::new("python3")
+        .with_args(["-c", "print('secret-arg')"])
+        .with_env("API_KEY", "secret-env-value");
+    let dbg = format!("{cfg:?}");
+    assert!(!dbg.contains("secret-env-value"));
+    assert!(!dbg.contains("secret-arg"));
+    assert!(dbg.contains("API_KEY"));
+    assert!(dbg.contains("args_count"));
 }

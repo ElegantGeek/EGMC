@@ -1,6 +1,6 @@
 # egmc-core
 
-> EGMC — Elegant Geek MCP Client 内核 crate（0.1.1，Apache-2.0）。
+> EGMC — Elegant Geek MCP Client 内核 crate（0.1.2，Apache-2.0）。
 
 - `src/config.rs`：`EgmcClientConfig`（HTTP）与 `EgmcStdioConfig` 及严格校验 / JSON 配置解析 / 脱敏输出；
 - `src/error.rs`：`EgmcError`（code / message / httpStatus / rpcCode / data / phase）；

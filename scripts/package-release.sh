@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# EGMC 0.1.1 纯客户端 SDK 发布集打包脚本。
-# 前置：已执行 Rust/Android 构建并发布本地 maven（android/egmc/build/outputs/aar/egmc-release.aar 与 android/maven/.../0.1.1 存在）。
+# EGMC 0.1.2 纯客户端 SDK 发布集打包脚本。
+# 前置：已执行 Rust/Android 构建并发布本地 maven（android/egmc/build/outputs/aar/egmc-release.aar 与 android/maven/.../0.1.2 存在）。
 # 输出（dist/，仅纯 SDK 五件）：
-#   EGMC-0.1.1.aar
-#   EGMC-0.1.1-maven.zip
-#   EGMC-0.1.1-src.tar.gz
-#   EGMC-CHANGELOG-v0.1.1.md
-#   EGMC-SHA256SUMS-v0.1.1.txt
+#   EGMC-0.1.2.aar
+#   EGMC-0.1.2-maven.zip
+#   EGMC-0.1.2-src.tar.gz
+#   EGMC-CHANGELOG-v0.1.2.md
+#   EGMC-SHA256SUMS-v0.1.2.txt
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="0.1.1"
+VERSION="0.1.2"
 DIST="$ROOT/dist"
 AAR_SRC="$ROOT/android/egmc/build/outputs/aar/egmc-release.aar"
 MVN_ROOT="$ROOT/android/maven"
@@ -113,7 +113,7 @@ for need in 'EGMC/README.md$' 'EGMC/CHANGELOG.md$' 'EGMC/Cargo.toml$' 'EGMC/skil
   grep -Eq "$need" "$TMP_DIR/src-list.txt" || { echo "ERROR: 源码包缺必要文件: $need" >&2; exit 1; }
 done
 
-# 4) 本版发布说明（从 CHANGELOG 0.1.1 段生成 + 本版构建产物校验表）
+# 4) 本版发布说明（从 CHANGELOG 0.1.2 段生成 + 本版构建产物校验表）
 python3 - "$ROOT/CHANGELOG.md" "$DIST/EGMC-CHANGELOG-v$VERSION.md" "$DIST/EGMC-$VERSION.aar" "$DIST/EGMC-$VERSION-maven.zip" "$DIST/EGMC-$VERSION-src.tar.gz" "$VERSION" <<'PYNOTE'
 import hashlib, pathlib, re, sys
 src, out, aar, mzip, star, version = sys.argv[1:7]
